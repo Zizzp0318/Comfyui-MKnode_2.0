@@ -10,9 +10,8 @@ ComfyUI 启动时会加载本目录下所有 `.js`。
 | `image_selector.js` | `MK_ImageSelectorV2`（MK 图像选择器 V2） | 节点面板是一块 DOM widget（缩略图网格 + 确认/取消），仅支持 Nodes 2.0 |
 | `image_compare.js` | `MK_ImageCompareV2`（MK 图像对比 V2） | 拖动分割线对比 A/B 两张图，仅支持 Nodes 2.0 |
 | `any_switch.js` | `MK_AnySwitchV2`（MK 任意切换 V2） | 动态增减输入端 + 槽位类型跟随 |
-| `ignore_groups.js` | `MK_IgnoreGroupsV2`（MK 禁用（忽略）老年关怀版 V2） | 自绘 DOM 面板，大字号 + UI 缩放 |
-| `ignore_groups_youth.js` | `MK_IgnoreGroupsYouthV2`（MK 禁用（忽略）青春版 V2） | 原生 widget 版，紧凑 |
-| `mk_ignore_groups_core.js` | —（上面两个共用的纯函数模块） | 编组扫描 / 状态判定 / 开关落点 |
+| `ignore_groups.js` | `MK_IgnoreGroupsV2` / `MK_IgnoreGroupsYouthV2` | 两个节点共用一套原生 widget UI，老年关怀版多一个「UI 组件大小」 |
+| `mk_ignore_groups_core.js` | —（上面两个节点共用的纯函数模块） | 编组扫描 / 状态判定 / 开关落点 |
 | `h3_media_loader.js` | `MK_MinimaxH3MediaLoader`（MK 多媒体素材加载） | 素材槽位面板 |
 
 `MK 加载图像 V2` **没有配套 JS**。它的图像上传按钮由 Schema 里的

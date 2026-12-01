@@ -1,30 +1,18 @@
-// Comfyui_MKnode —— MK 禁用（忽略）老年关怀版 V2 前端
+// Comfyui_MKnode —— MK 禁用（忽略）两个版本共用的前端
 //
-// 迁移自 GoohaiTools-comfyui 的「忽略多组 孤海」
-//（web/js/nodes pass.js + nodes/忽略多组.py，节点 id `忽略多组孤海`）。
+// 老年关怀版（MK_IgnoreGroupsV2）与青春版（MK_IgnoreGroupsYouthV2）用**同一套 UI**：
+// ComfyUI 原生 widget —— 每个编组 = 一个原生开关（toggle），设置入口 = 一个原生按钮。
 //
-// 节点本身没有输入输出，全部功能都在这里：
-// 1. 面板：把当前画布的所有编组列成一行一行的开关。只有「至少含一个节点」的组会出现，
-//    组内嵌套的组算作父组成员（父组开关同时作用于子组）；工作流里没有编组时显示提示文案。
-//    子图见「图上下文」一节：节点在子图里就操作那张子图；在根图时默认连子图内部的组
-//    一起列出（行上只显示组名），可用设置里的「包含子图分组」关掉。
-// 2. 开关：打开 = 组内节点恢复启用（mode 0），关闭 = 按设置切成「绕过」Bypass（mode 4）
-//    或「禁用」Mute（mode 2）。
-// 3. 设置弹窗（齿轮按钮 / 右键菜单）：路由控制（绕过/禁用）、关键词筛选、颜色筛选、
-//    切换模式（默认 / 始终开启1个 / 最多开启1个）、排序（按位置 / 按首字母）、
-//    UI 组件大小、主题颜色。全部存进 node.properties，随工作流保存。
-// 4. 双向同步：面板定时（500ms）对比一次「分组列表 + 各组启用状态」，
-//    在别处用 ctrl+b / ctrl+m 或改动分组后，面板显示与节点实际状态会重新对齐。
+// 唯一差别：老年关怀版多一个「UI 组件大小」，能把开关和文字一起放大（给眼睛吃力的场景用）；
+// 青春版不提供这一项，尺寸完全跟随 ComfyUI 默认行为。
 //
-// 命名隔离（相对源包）：节点 id、扩展名、属性键 `mk_ig_*`、DOM id 与 CSS 类名前缀
-// `mk-ig-*` 全部带 mk 标记，两包同时安装时不会互相覆盖。
+// 分组扫描与状态判定在 web/mk_ignore_groups_core.js（纯函数）。
+// 开关状态存在节点 properties（mk_ig_*）里，随工作流保存；widget 设为 serialize:false，
+// 所以分组增减不会把 widgets_values 的顺序搞乱。
 //
-// 只支持 Nodes 2.0：面板用 addDOMWidget + DOM 绘制，不碰 canvas 绘制钩子。
-// 撤销导致节点重建时，Vue 容器可能残留旧 DOM，这里用 MutationObserver 把本实例的
-// 根元素挂回去（否则样式与事件会跟着旧节点走，面板变死）。
+// 只支持 Nodes 2.0：节点的尺寸与排布由 Vue 侧接管，这里不碰 canvas 的任何东西。
 
 import { app } from "../../scripts/app.js";
-// 分组扫描 / 状态判定与「青春版」共用，见 mk_ignore_groups_core.js
 import {
     buildEntries,
     collectNodes,
@@ -34,89 +22,90 @@ import {
     restoreGroup,
 } from "./mk_ignore_groups_core.js";
 
-const NODE_TYPE = "MK_IgnoreGroupsV2";
+// 两种节点共用一套 UI，只有「能不能放大」不同
+const VARIANTS = {
+    MK_IgnoreGroupsV2: { label: "老年关怀版", withScale: true },
+    MK_IgnoreGroupsYouthV2: { label: "青春版", withScale: false },
+};
 
-// 节点配色：与源节点一致（深灰底），仅当节点还没有自定义配色时套用
-const NODE_COLOR = "#4E464A";
-
-// 面板轮询间隔：分组与节点状态都不是响应式的，只能定时比对
+// 分组与节点状态都不是响应式的，只能定时比对
 const POLL_MS = 500;
 
-let _globalIgCounter = 0;
+// 默认宽度：原生 widget 的名字列比较窄，给个稍宽一点的起点，用户仍可自由拖
+const DEFAULT_WIDTH = 280;
+
+// 放大用的基准：原生 widget 的默认行高，以及缩放范围
+const BASE_WIDGET_H = 24;
+const BASE_FONT_PX = 12;
+const UI_SCALE_MIN = 0.8;
+const UI_SCALE_MAX = 2.0;
+const UI_SCALE_DEFAULT = 1.0;
 
 app.registerExtension({
-    name: "Comfyui_MKnode.IgnoreGroupsV2",
+    name: "Comfyui_MKnode.IgnoreGroups",
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData.name !== NODE_TYPE) return;
+        const variant = VARIANTS[nodeData.name];
+        if (!variant) return;
 
         const origCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
             origCreated?.apply(this, arguments);
-            this.color = this.color || NODE_COLOR;
-            this.bgcolor = this.bgcolor || NODE_COLOR;
-            this.size = [400, this.size[1]];
-            buildIgnoreGroupsUI(this);
+            this.size = [DEFAULT_WIDTH, this.size[1]];
+            buildIgnoreGroupsUI(this, variant);
         };
 
-        // 载入工作流（或撤销）后重新读属性，避免面板还停留在旧设置上
         const origConfigure = nodeType.prototype.onConfigure;
         nodeType.prototype.onConfigure = function (info) {
             origConfigure?.apply(this, arguments);
-            if (this._mkIgSyncGroups) this._mkIgSyncGroups();
+            if (this._mkIgySync) this._mkIgySync();
         };
 
+        // 原生 UI 下没有齿轮，右键菜单里也留一个入口，和「设置」按钮等价
         const origGetExtra = nodeType.prototype.getExtraMenuOptions;
         nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
             if (origGetExtra) origGetExtra.apply(this, arguments);
             options.unshift({
-                content: "🎮  MK 禁用（忽略）老年关怀版 V2 设置",
-                callback: () => {
-                    if (this._mkIgShowSettings) {
-                        this._mkIgShowSettings(
-                            Math.round(innerWidth / 2 - 130),
-                            Math.round(innerHeight / 2 - 200)
-                        );
-                    }
-                },
+                content: `⚙ MK 禁用（忽略）${variant.label} V2 设置`,
+                callback: () => this._mkIgyShowSettings?.(),
             });
         };
     },
 });
 
 
-function buildIgnoreGroupsUI(node) {
-
-    const _uid = "mkig_" + (++_globalIgCounter);
-    const _styleId = "mk-ig-dyn-" + _uid;
-
+function buildIgnoreGroupsUI(node, variant) {
 
     let filter = "";
     let mode = "default";          // default | always_one | at_most_one
-    let active = null;             // 非 default 模式下的「当前开启的组」
-    let activeSet = null;          // default 模式下的「开启的组」集合
-    let nameColor = null;
+    let active = null;
+    let activeSet = null;
     let igDisable = false;         // false = 关闭时绕过(Bypass)；true = 关闭时禁用(Mute)
-    let selfChanging = false;
-    let dirty = true;
     let sortOrder = "position";    // position | alphabet
     let colorFilter = "none";
-    let prevVisibleKeys = new Set();
-    let uiScale = 1.0;
-    // 是否连子图内部的编组一起列出来（子图里的组挂在另一个 LGraph 上）
     let includeSubgraphs = true;
+    // 开关颜色：Nodes 2.0 的开关是 ToggleGroup 的分段按钮，选中态由样式表写死，
+    // 这里靠 syncColorStyle 注入一段只作用于本节点的 CSS 来上色。
+    let swColor = "#a89961";
+    // UI 组件大小：只有老年关怀版用得上（青春版固定 1.0）
+    let uiScale = UI_SCALE_DEFAULT;
+    // 正在按存档恢复属性：这期间只套样式，不按内容改节点尺寸，
+    // 否则每次打开工作流都会把用户拖好的节点大小顶掉
+    let _configuring = false;
+    let selfChanging = false;
+    let dirty = true;
 
     if (node.properties) {
         if (node.properties.mk_ig_filter != null) filter = node.properties.mk_ig_filter;
         if (node.properties.mk_ig_mode != null) mode = node.properties.mk_ig_mode;
         if (node.properties.mk_ig_active != null) active = node.properties.mk_ig_active;
         if (node.properties.mk_ig_active_set != null) activeSet = node.properties.mk_ig_active_set;
-        if (node.properties.mk_ig_name_color != null) nameColor = node.properties.mk_ig_name_color;
         if (node.properties.mk_ig_disable != null) igDisable = !!node.properties.mk_ig_disable;
         if (node.properties.mk_ig_sort_order != null) sortOrder = node.properties.mk_ig_sort_order;
         if (node.properties.mk_ig_color_filter != null) colorFilter = node.properties.mk_ig_color_filter;
-        if (node.properties.mk_ig_ui_scale != null) uiScale = Number(node.properties.mk_ig_ui_scale) || 1.0;
         if (node.properties.mk_ig_include_subgraphs != null) includeSubgraphs = !!node.properties.mk_ig_include_subgraphs;
+        if (node.properties.mk_ig_switch_color != null) swColor = node.properties.mk_ig_switch_color;
+        if (node.properties.mk_ig_ui_scale != null) uiScale = Number(node.properties.mk_ig_ui_scale) || UI_SCALE_DEFAULT;
     }
 
     function save() {
@@ -125,175 +114,49 @@ function buildIgnoreGroupsUI(node) {
         node.properties.mk_ig_mode = mode;
         node.properties.mk_ig_active = active;
         node.properties.mk_ig_active_set = activeSet;
-        node.properties.mk_ig_name_color = nameColor;
         node.properties.mk_ig_disable = igDisable;
         node.properties.mk_ig_sort_order = sortOrder;
         node.properties.mk_ig_color_filter = colorFilter;
-        node.properties.mk_ig_ui_scale = uiScale;
         node.properties.mk_ig_include_subgraphs = includeSubgraphs;
+        node.properties.mk_ig_switch_color = swColor;
+        node.properties.mk_ig_ui_scale = uiScale;
     }
 
-    function _mkIgSyncGroups() {
+    // 载入工作流 / 撤销后重新读属性
+    function _mkIgySync() {
         filter = (node.properties && node.properties.mk_ig_filter) || "";
         mode = (node.properties && node.properties.mk_ig_mode) || "default";
         active = (node.properties && node.properties.mk_ig_active) || null;
         activeSet = (node.properties && node.properties.mk_ig_active_set) || null;
-        nameColor = (node.properties && node.properties.mk_ig_name_color) || null;
         igDisable = (node.properties && node.properties.mk_ig_disable) || false;
         sortOrder = (node.properties && node.properties.mk_ig_sort_order) || "position";
         colorFilter = (node.properties && node.properties.mk_ig_color_filter) || "none";
-        uiScale = (node.properties && node.properties.mk_ig_ui_scale) || 1.0;
         includeSubgraphs = node.properties && node.properties.mk_ig_include_subgraphs != null
             ? !!node.properties.mk_ig_include_subgraphs
             : true;
+        swColor = (node.properties && node.properties.mk_ig_switch_color) || "#a89961";
+        uiScale = (node.properties && Number(node.properties.mk_ig_ui_scale)) || UI_SCALE_DEFAULT;
         lastSig = "";
         lastStateSig = "";
         prevVisibleKeys = new Set();
         _preserveActive = true;
-        _lastAppliedScale = -1;
+        _widgetSig = "";
         dirty = true;
-        refresh(true);
-    }
-
-
-    // ── 尺寸常量：全部按 uiScale 缩放，S() 统一取整 ──
-    const BASE_ROW_H = 34;
-    const BASE_PAD_X = 16;
-    const BASE_ROW_PAD_L = 26;
-    const BASE_ROW_PAD_R = 16;
-    const BASE_TOGGLE_W = 67;
-    const BASE_TOGGLE_H = 26;
-    const BASE_KNOB_R = 8.8;
-    const BASE_FONT_SIZE = 20;
-    const BASE_BORDER_R = 13;
-
-    const HEADER_H = 14;
-    const ROW_GAP = 15;
-
-    function S(base) { return Math.round(base * uiScale); }
-
-
-    function calcWidth() {
-        const fS = S(BASE_FONT_SIZE);
-        const pX = S(BASE_PAD_X);
-        const rPL = S(BASE_ROW_PAD_L);
-        const rPR = S(BASE_ROW_PAD_R);
-        const tW = S(BASE_TOGGLE_W);
-        const w = pX * 2 + rPL + rPR + 10 + tW + 2 + 8 * fS;
-        return Math.max(350, Math.round(w));
-    }
-
-
-    let _lastAppliedScale = -1;
-
-    // 面板样式按实例生成（类名带 uid），缩放变了就重写这段 CSS
-    function buildScopedCSS() {
-        const rH = S(BASE_ROW_H);
-        const pX = S(BASE_PAD_X);
-        const rPL = S(BASE_ROW_PAD_L);
-        const rPR = S(BASE_ROW_PAD_R);
-        const tW = S(BASE_TOGGLE_W);
-        const tH = S(BASE_TOGGLE_H);
-        const kR = S(BASE_KNOB_R);
-        const kD = kR * 2;
-        const fS = S(BASE_FONT_SIZE);
-        const bR = S(BASE_BORDER_R);
-
-        const knobPad = Math.max(0, Math.round((tH - kD) / 2));
-        const knobOffL = knobPad + 3;
-        const knobOnL = Math.max(knobOffL, tW - kD - knobPad - 3);
-
-        return `
-            .${_uid} {
-                position: relative; width: 100%; box-sizing: border-box;
-                overflow: hidden; user-select: none;
-                pointer-events: auto;
-                margin-top: -10px;
-                padding-bottom: 10px;
-            }
-            .${_uid} .mk-ig-header {
-                height: ${HEADER_H}px; display: flex;
-                justify-content: flex-end; align-items: center;
-                padding: 0 6px;
-            }
-            .${_uid} .mk-ig-gear {
-                width: 16px; height: 16px; cursor: pointer;
-                opacity: 0.6; transition: opacity .15s;
-                display: flex; align-items: center; justify-content: center;
-                pointer-events: auto;
-            }
-            .${_uid} .mk-ig-gear:hover { opacity: 1; }
-            .${_uid} .mk-ig-gear svg { width: 13px; height: 13px; }
-            .${_uid} .mk-ig-empty {
-                color: #888; text-align: center;
-                padding: 20px 16px; font-size: 13px;
-            }
-            .${_uid} .mk-ig-row {
-                display: flex; align-items: center; justify-content: space-between;
-                height: ${rH}px;
-                margin: 0 ${pX}px ${ROW_GAP}px;
-                padding: 0 ${rPR}px 0 ${rPL}px;
-                background: #2B2F38; border: 1px solid #6E7581;
-                border-radius: ${bR}px;
-                cursor: pointer; box-sizing: border-box;
-                transition: border-color .15s;
-                pointer-events: auto;
-            }
-            .${_uid} .mk-ig-row:hover { border-color: #8E95A1; }
-            .${_uid} .mk-ig-row:last-child { margin-bottom: 5px; }
-            .${_uid} .mk-ig-label {
-                font-weight: bold; font-size: ${fS}px; flex: 1;
-                overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-                margin-right: 10px; transition: opacity .15s;
-            }
-            .${_uid} .mk-ig-toggle {
-                width: ${tW}px; height: ${tH}px; border-radius: ${tH / 2}px;
-                background: #606060; position: relative; flex-shrink: 0;
-                transition: background .2s ease, box-shadow .2s ease;
-            }
-            .${_uid} .mk-ig-knob {
-                width: ${kD}px; height: ${kD}px; border-radius: 50%;
-                background: rgb(128,128,128);
-                position: absolute; top: ${knobPad}px; left: ${knobOffL}px;
-                transition: left .2s ease, background .2s ease;
-                box-shadow: 0 1px 4px rgba(0,0,0,0.3);
-            }
-            .${_uid} .mk-ig-toggle.on .mk-ig-knob {
-                left: ${knobOnL}px;
-                background: rgb(230,230,230);
-            }
-        `;
-    }
-
-    function updateDynamicStyles() {
-        let s = document.getElementById(_styleId);
-        if (s && Math.abs(_lastAppliedScale - uiScale) < 0.001) return;
-        _lastAppliedScale = uiScale;
-        if (!s) {
-            s = document.createElement("style");
-            s.id = _styleId;
-            document.head.appendChild(s);
+        _configuring = true;
+        try {
+            refresh(true);
+        } finally {
+            _configuring = false;
         }
-        s.textContent = buildScopedCSS();
+        applyScale();
     }
 
-
-    // ── 图上下文：本节点可能被拖进子图 ──
-    // 子图的组挂在 Subgraph（也是一个 LGraph）的 _groups 上，不在根图上。
-    // 旧实现一律读 app.graph，所以节点进了子图、或组画在子图里时都会「识别不到」。
+    // ── 宿主图：节点可能在根图，也可能被拖进子图 ──
     function hostGraph() {
         return (node && node.graph) || app.graph;
     }
 
-    // ── 分组快照缓存：一次刷新周期里只扫一遍各图的 _groups ──
     let _rgCache = null;
-
-    /**
-     * 收集分组条目。每条自带所属的图（graph）与唯一键（key）：
-     * - 本节点所在图的分组：key = 组名，与旧版本保存的 activeSet 完全兼容；
-     * - 子图里的分组：key = `sg:<图id>:<组名>`，只用于内部区分，避免与根图同名组撞车；
-     *   面板显示仍然是纯组名。
-     */
     function rawEntries(invalidate) {
         if (invalidate) { _rgCache = null; }
         if (_rgCache) return _rgCache;
@@ -301,10 +164,10 @@ function buildIgnoreGroupsUI(node) {
         return _rgCache;
     }
 
-    // 可见分组：过滤空组 + 关键词 + 颜色，再按设置排序
+    // 可见分组：非空组 + 关键词 + 颜色，再按设置排序
     function visible(cachedAll) {
         let list = cachedAll || rawEntries();
-        if (!cachedAll) list = list.slice(); // 防止修改缓存
+        if (!cachedAll) list = list.slice();
         list = list.filter(g => collectNodes(g, list).length > 0);
         if (filter.trim()) {
             const kw = filter.trim().toLowerCase();
@@ -317,7 +180,6 @@ function buildIgnoreGroupsUI(node) {
             });
         }
         if (sortOrder === "position") {
-            // 先按图分组（本图在前，子图按发现顺序），图内再按位置
             list.sort((a, b) => {
                 if (a.order !== b.order) return a.order - b.order;
                 const ax = a.bounds[0], ay = a.bounds[1];
@@ -333,256 +195,171 @@ function buildIgnoreGroupsUI(node) {
         return list;
     }
 
-    function computeStateSig(list, cachedAll) {
+    function isOnOf(entry) {
+        return mode === "default"
+            ? (Array.isArray(activeSet) && activeSet.includes(entry.key))
+            : entry.key === active;
+    }
+
+    function computeStateSig(list) {
         return list.map(g => {
-            const s = getGroupState(g, cachedAll);
+            const s = getGroupState(g, rawEntries());
             return g.key + ":" + (s === true ? "1" : s === false ? "0" : "m");
         }).join("\x00");
     }
 
-
-    // 把「外部改动」（别处 ctrl+b/m、新加分组）回灌到 active / activeSet
-    function syncExternalState(cachedAll) {
-        const host = hostGraph();
-        if (!host || !host._nodes || host._nodes.indexOf(node) < 0) return false;
-
-        let changed = false;
-
-        if (mode === "default") {
-            if (!Array.isArray(activeSet)) return false;
-            const allList = rawEntries();
-            allList.forEach(g => {
-                const gs = getGroupState(g, cachedAll);
-                const isActive = activeSet.includes(g.key);
-                if (gs === true && !isActive) {
-                    activeSet.push(g.key);
-                    changed = true;
-                } else if (gs === false && isActive) {
-                    activeSet = activeSet.filter(t => t !== g.key);
-                    changed = true;
-                }
-            });
-        } else {
-            const filteredList = visible(cachedAll);
-            if (mode === "always_one") {
-                if (active) {
-                    const grp = filteredList.find(g => g.key === active);
-                    if (grp && getGroupState(grp, cachedAll) === false) {
-                        const nextActive = filteredList.find(g => getGroupState(g, cachedAll) === true);
-                        active = nextActive ? nextActive.key : (filteredList.length ? filteredList[0].key : null);
-                        changed = true;
-                    } else if (!grp) {
-                        if (filteredList.length) {
-                            const firstActive = filteredList.find(g => getGroupState(g, cachedAll) === true);
-                            active = firstActive ? firstActive.key : filteredList[0].key;
-                        } else {
-                            active = null;
-                        }
-                        changed = true;
-                    }
-                }
-                if (!active && filteredList.length) {
-                    const firstActive = filteredList.find(g => getGroupState(g, cachedAll) === true);
-                    if (firstActive) {
-                        active = firstActive.key;
-                        changed = true;
-                    }
-                }
-            } else if (mode === "at_most_one") {
-                if (active) {
-                    const grp = filteredList.find(g => g.key === active);
-                    if (grp && getGroupState(grp, cachedAll) === false) {
-                        active = null;
-                        changed = true;
-                    } else if (!grp) {
-                        active = null;
-                        changed = true;
-                    }
-                }
-                if (!active) {
-                    for (const g of filteredList) {
-                        if (getGroupState(g, cachedAll) === true) {
-                            active = g.key;
-                            changed = true;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (changed) save();
-        return changed;
-    }
-
-
-    function hexToRgba(hex, alpha) {
-        if (!hex || hex.length < 7) return `rgba(120,120,120,${alpha})`;
+    // 颜色深浅决定文字用黑还是白（浅色底上白字看不清）
+    function isLightColor(hex) {
+        if (!hex || hex.length < 7) return false;
         const r = parseInt(hex.slice(1, 3), 16);
         const g = parseInt(hex.slice(3, 5), 16);
         const b = parseInt(hex.slice(5, 7), 16);
-        return `rgba(${r},${g},${b},${alpha})`;
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 150;
     }
 
+    // Nodes 2.0（Vue 渲染）下开关是 ToggleGroup 的两个分段按钮，
+    // 选中态写死在样式表里（data-[state=on]:bg-secondary-background），
+    // 不走 canvas 的 drawWidget，所以只能补一段「只作用于本节点」的 CSS。
+    let _colorStyleEl = null;
+    let _colorKey = "";    function syncColorStyle(force) {
+        const key = `${node.id}|${swColor}`;
+        if (!force && key === _colorKey) return;
+        _colorKey = key;
 
-    const gearSVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="12" cy="12" r="3" fill="rgba(120,120,120,0.3)" stroke="rgba(153,153,153,0.6)" stroke-width="1"/>
-        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58z"
-            fill="rgba(120,120,120,0.25)" stroke="rgba(120,120,120,0.4)" stroke-width="1.2"/>
-    </svg>`;
-
-    const rootEl = document.createElement("div");
-    rootEl.className = "mk-ig " + _uid;
-    rootEl.style.visibility = "hidden";
-
-    // Nodes 2.0 下撤销会重建节点，Vue 的 widget 容器可能留着上一份 DOM。
-    // 发现本实例的根元素没挂上去时，把容器里的旧面板换成自己的。
-    let mountFrame = null;
-    function scheduleDomMount() {
-        if (mountFrame !== null) return;
-        mountFrame = requestAnimationFrame(() => {
-            mountFrame = null;
-            if (rootEl.isConnected || !hostGraph()?._nodes?.includes(node)) return;
-            const vueNode = document.querySelector(
-                `.lg-node[data-node-id="${CSS.escape(String(node.id))}"]`
-            );
-            const staleRoot = vueNode?.querySelector(".mk-ig");
-            if (staleRoot && staleRoot !== rootEl) {
-                updateDynamicStyles();
-                staleRoot.replaceWith(rootEl);
-            }
-        });
-    }
-    const mountObserver = new MutationObserver(() => {
-        if (!rootEl.isConnected) scheduleDomMount();
-    });
-    mountObserver.observe(document.getElementById("graph-canvas-container") || document.body, {
-        childList: true,
-        subtree: true,
-    });
-    scheduleDomMount();
-
-    let _lastBuildSig = "";
-
-    function calcHeight() {
-        const rowH = S(BASE_ROW_H);
-        const cnt = Math.max(visible().length, 1);
-        return HEADER_H + cnt * (rowH + ROW_GAP) - ROW_GAP + 10;
-    }
-
-    function buildStatefulSig() {
-        const list = visible();
-        const effectiveColor = nameColor || "#a89961";
-        let sig = list.map(g => {
-            const isOn = mode === "default"
-                ? (Array.isArray(activeSet) && activeSet.includes(g.key))
-                : g.key === active;
-            // label 也进签名：子图改名后面板文字要跟着变
-            return (g.label || g.title) + (isOn ? ":1" : ":0");
-        }).join("\x00");
-        sig += "|" + effectiveColor + "|" + (mode || "") + "|" + uiScale;
-        return sig;
-    }
-
-    // 重绘面板：只有「行内容 / 开关状态 / 颜色 / 模式 / 缩放」变了才动 DOM
-    function buildDom(force) {
-        const sig = buildStatefulSig();
-        if (sig === _lastBuildSig && !force) return;
-        _lastBuildSig = sig;
-
-        const list = visible();
-        const effectiveColor = nameColor || "#a89961";
-
-        rootEl.innerHTML = "";
-
-        const header = document.createElement("div");
-        header.className = "mk-ig-header";
-        const gear = document.createElement("div");
-        gear.className = "mk-ig-gear";
-        gear.innerHTML = gearSVG;
-        gear.title = "设置";
-        gear.addEventListener("mousedown", (e) => {
-            e.preventDefault(); e.stopPropagation();
-            showSettings(e.clientX, e.clientY);
-        });
-        gear.addEventListener("pointerdown", (e) => e.stopPropagation());
-        header.appendChild(gear);
-        rootEl.appendChild(header);
-
-        if (!list.length) {
-            const empty = document.createElement("div");
-            empty.className = "mk-ig-empty";
-            empty.textContent = filter.trim() ? "无匹配的组" : "工作流中无编组或空的编组";
-            rootEl.appendChild(empty);
-        } else {
-            const h = calcHeight();
-            rootEl.style.minHeight = h + "px";
-            rootEl.style.height = h + "px";
-
-            list.forEach((g) => {
-                const isOn = mode === "default"
-                    ? activeSet.includes(g.key)
-                    : g.key === active;
-
-                const row = document.createElement("div");
-                row.className = "mk-ig-row";
-
-                const label = document.createElement("div");
-                label.className = "mk-ig-label";
-                label.style.color = effectiveColor;
-                label.style.opacity = isOn ? "1" : "0.5";
-                label.textContent = g.label || g.title;
-
-                const toggle = document.createElement("div");
-                toggle.className = "mk-ig-toggle" + (isOn ? " on" : "");
-                toggle.style.background = isOn ? effectiveColor : "#606060";
-                toggle.style.boxShadow = isOn ? "0 0 8px " + hexToRgba(effectiveColor, 0.35) : "none";
-
-                const knob = document.createElement("div");
-                knob.className = "mk-ig-knob";
-                toggle.appendChild(knob);
-                row.appendChild(label);
-                row.appendChild(toggle);
-
-                row.addEventListener("mousedown", (e) => {
-                    e.preventDefault(); e.stopPropagation();
-                    handleToggle(g.key);
-                });
-                row.addEventListener("pointerdown", (e) => e.stopPropagation());
-
-                rootEl.appendChild(row);
-            });
+        if (!_colorStyleEl) {
+            _colorStyleEl = document.createElement("style");
+            document.head.appendChild(_colorStyleEl);
         }
+        _colorStyleEl.id = "mk-igy-color-" + (node.id ?? "0");
+        const safe = /^#[0-9a-fA-F]{6}$/.test(swColor) ? swColor : "#a89961";
+        const fg = isLightColor(safe) ? "#1b1b1b" : "#ffffff";
+        const sel = `.lg-node[data-node-id="${node.id}"]`;
+        _colorStyleEl.textContent =
+            `${sel} [data-state="on"] {` +
+            ` background-color: ${safe} !important; color: ${fg} !important; }` +
+            `${sel} [data-state="on"]:hover { background-color: ${safe} !important; }`;
     }
 
-
-    const domWidget = node.addDOMWidget("mk_ig", "ig_custom", rootEl, {
-        serialize: false,
-        hideOnZoom: false,
-        surfaces: { canvas: "shown", vueNode: "shown", panel: "never" },
-    });
-
-    if (domWidget) {
-        domWidget.computeSize = function () {
-            return [calcWidth(), calcHeight()];
-        };
+    // 换色后重刷一次样式表（Vue 侧读到新 CSS 会自己重绘，不用碰 canvas）
+    function repaintWidgets() {
+        syncColorStyle(true);
     }
 
-    // 节点高度跟行数走：分组增减后面板不会溢出或被裁掉
-    node.computeSize = function () {
-        return [calcWidth(), calcHeight()];
-    };
+    // ── UI 组件大小（只有老年关怀版有）──
+    // 原生 widget 的尺寸由 ComfyUI 决定，放大只能靠两条腿走：
+    //   1) 给每个 widget 报一个更高的行高 —— Vue 渲染器读
+    //      computedHeight ?? computeLayoutSize().minHeight ?? computeSize()[1] ?? 20
+    //   2) 注入只作用于本节点的 CSS 把文字一起放大 —— Tailwind 给子元素写了固定
+    //      font-size，靠继承改不动，只能 !important 覆盖
+    let _scaleStyleEl = null;
 
+    function applyScale() {
+        if (!variant.withScale) return;
+        const s = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Number(uiScale) || 1));
+        const rowH = Math.round(BASE_WIDGET_H * s);
+        const fontPx = Math.round(BASE_FONT_PX * s * 10) / 10;
+
+        for (const w of node.widgets || []) {
+            w.computedHeight = rowH;
+            w.computeLayoutSize = () => ({ minHeight: rowH });
+            w.height = rowH;          // 老路径也一起给，computeSize 读的是这个
+        }
+
+        if (!_scaleStyleEl) {
+            _scaleStyleEl = document.createElement("style");
+            document.head.appendChild(_scaleStyleEl);
+        }
+        _scaleStyleEl.id = "mk-ig-scale-" + (node.id ?? "0");
+        const sel = `.lg-node[data-node-id="${CSS.escape(String(node.id))}"]`;
+        _scaleStyleEl.textContent =
+            `${sel} .lg-node-widgets * { font-size: ${fontPx}px !important; }` +
+            `${sel} .lg-node-widget { min-height: ${rowH}px; }`;
+
+        if (!_configuring) fitNodeSize(rowH);
+    }
+
+    /** 行高变了节点要跟着变，否则底部会被裁掉；宽度也按比例给一个起点 */
+    function fitNodeSize(rowH) {
+        try {
+            const ws = node.widgets || [];
+            if (!ws.length) return;
+            const startY = 10;
+            let h = startY;
+            for (const w of ws) h += (w.height || rowH) + 4;
+            const targetH = Math.max(80, Math.round(h + startY));
+            const s = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Number(uiScale) || 1));
+            const targetW = Math.max(220, Math.round(DEFAULT_WIDTH * s));
+            if (Math.abs(node.size[1] - targetH) > 1 || Math.abs(node.size[0] - targetW) > 1) {
+                node.setSize([targetW, targetH]);
+            }
+        } catch (_) { /* 算不出来就保持原样 */ }
+    }
+
+    // ── 原生 widget：设置按钮 + 每组一个开关 ──
+
+    let _widgets = [];      // 由本节点维护的分组开关
+    let _widgetSig = "";    // 当前 widget 对应的分组键序列
+    let _settingsBtn = null;
+
+    function ensureSettingsButton() {
+        if (_settingsBtn) return _settingsBtn;
+        // 原生按钮：点一下开设置弹窗（不再用右上角齿轮图标）
+        _settingsBtn = node.addWidget("button", "设置", null, () => {
+            showSettings();
+        });
+        if (_settingsBtn) _settingsBtn.serialize = false;
+        return _settingsBtn;
+    }
+
+    function removeGroupWidgets() {
+        _widgets.forEach(w => {
+            try { node.removeWidget(w); } catch (_) { /* 已被移除时忽略 */ }
+        });
+        _widgets = [];
+    }
+
+    function rebuildGroupWidgets(list) {
+        removeGroupWidgets();
+        list.forEach(entry => {
+            const w = node.addWidget("toggle", entry.title, isOnOf(entry), (value) => {
+                handleToggle(entry.key, !!value);
+            }, { on: "开", off: "关" });
+            if (!w) return;
+            w.serialize = false;      // 状态走 properties，不写 widgets_values
+            w._mkIgyKey = entry.key;
+            _widgets.push(w);
+        });
+        // 新建的 widget 也要套上当前缩放
+        applyScale();
+    }
+
+    // 分组列表变了就重建 widget，否则只同步开关值（不打断用户点击手感）
+    function syncWidgets(list) {
+        ensureSettingsButton();
+        const sig = list.map(g => g.key).join("\x00");
+        if (sig !== _widgetSig) {
+            _widgetSig = sig;
+            rebuildGroupWidgets(list);
+            return;
+        }
+        list.forEach((entry, i) => {
+            const w = _widgets[i];
+            if (!w) return;
+            const on = isOnOf(entry);
+            if (w.value !== on) w.value = on;
+        });
+    }
+
+    // ── 状态 ──
 
     let lastSig = "";
     let lastStateSig = "";
+    let prevVisibleKeys = new Set();
     let _preserveActive = false;
 
     function refresh(forceApply) {
-        // 整个刷新周期内只扫一遍分组
         const cachedAll = rawEntries(true);
 
-        // 顺手把「分组所在的每张图」都挂上变更钩子：子图内部改动也要能触发刷新
         ensureGraphHooks(hostGraph());
         cachedAll.forEach(g => ensureGraphHooks(g.graph));
 
@@ -598,20 +375,15 @@ function buildIgnoreGroupsUI(node) {
             if (!Array.isArray(activeSet)) {
                 activeSet = [];
                 cachedAll.forEach(g => {
-                    const gs = getGroupState(g, cachedAll);
-                    if (gs !== false) {
-                        activeSet.push(g.key);
-                    }
+                    if (getGroupState(g, cachedAll) !== false) activeSet.push(g.key);
                 });
                 stateChanged = true;
             } else {
-                // 分组被改名/删除后，集合里会留死键，清掉
                 const allKeys = new Set(cachedAll.map(g => g.key));
                 const before = activeSet.length;
                 activeSet = activeSet.filter(t => allKeys.has(t));
                 if (activeSet.length !== before) stateChanged = true;
 
-                // 新出现的分组：按它当前的真实状态补进集合（不强行打开）
                 if (listChanged) {
                     list.forEach(g => {
                         if (!prevVisibleKeys.has(g.key)) {
@@ -628,51 +400,38 @@ function buildIgnoreGroupsUI(node) {
                     });
                 }
             }
-        } else {
-            if (!_preserveActive) {
-                const hasFilter = !!(filter.trim() || (colorFilter && colorFilter !== "none"));
+        } else if (!_preserveActive) {
+            const hasFilter = !!(filter.trim() || (colorFilter && colorFilter !== "none"));
 
-                if (active && !cachedAll.some(g => g.key === active)) {
+            if (active && !cachedAll.some(g => g.key === active)) {
+                active = (mode === "always_one" && list.length) ? list[0].key : null;
+                stateChanged = true;
+            }
+            if (active && hasFilter) {
+                const filteredKeys = new Set(list.map(g => g.key));
+                if (!filteredKeys.has(active)) {
                     active = (mode === "always_one" && list.length) ? list[0].key : null;
                     stateChanged = true;
                 }
-
-                if (active && hasFilter) {
-                    const filteredKeys = new Set(list.map(g => g.key));
-                    if (!filteredKeys.has(active)) {
-                        if (mode === "always_one" && list.length) {
-                            active = list[0].key;
-                        } else {
-                            active = null;
-                        }
-                        stateChanged = true;
-                    }
-                }
-
-                if (mode === "always_one" && !active && list.length) {
-                    active = list[0].key;
-                    stateChanged = true;
-                }
+            }
+            if (mode === "always_one" && !active && list.length) {
+                active = list[0].key;
+                stateChanged = true;
             }
         }
 
         _preserveActive = false;
         if (stateChanged) save();
 
-        // 只有状态真的变了才动节点（避免把用户手改的状态反复覆盖回去）
         if (forceApply || stateChanged || listChanged) {
             selfChanging = true;
             try {
                 const touched = new Set();
                 list.forEach(g => {
-                    const isOn = mode === "default"
-                        ? activeSet.includes(g.key)
-                        : g.key === active;
-                    if (isOn) restoreGroup(g, cachedAll);
+                    if (isOnOf(g)) restoreGroup(g, cachedAll);
                     else bypassGroup(g, cachedAll, igDisable);
                     touched.add(g.graph || hostGraph());
                 });
-                // 改的可能是子图里的节点，对应的那张图也要记一笔变更
                 markGraphsChanged(touched);
             } finally {
                 selfChanging = false;
@@ -680,60 +439,71 @@ function buildIgnoreGroupsUI(node) {
         }
 
         prevVisibleKeys = currentVisibleKeys;
-
-        updateDynamicStyles();
-        buildDom(forceApply || stateChanged || listChanged);
+        syncWidgets(list);
+        syncColorStyle();
     }
 
 
-    function handleToggle(entryKey) {
+    function handleToggle(entryKey, value) {
         if (mode === "default") {
             if (!Array.isArray(activeSet)) activeSet = [];
-            const list = visible();
-            const grp = list.find(g => g.key === entryKey);
-            const idx = activeSet.indexOf(entryKey);
-            const turnOn = idx < 0;
+            const entries = rawEntries();
+            const grp = entries.find(g => g.key === entryKey);
 
-            if (turnOn) {
+            if (value) {
                 if (!activeSet.includes(entryKey)) activeSet.push(entryKey);
-                // 打开父组时把嵌套子组一起打开，否则子组会保持关闭、面板看起来对不上
+                // 打开父组时连同嵌套子组一起打开
                 if (grp) {
-                    getAllNestedGroups(grp, rawEntries()).forEach(ng => {
+                    getAllNestedGroups(grp, entries).forEach(ng => {
                         if (!activeSet.includes(ng.key)) activeSet.push(ng.key);
                     });
                 }
             } else {
-                const offSet = new Set();
-                offSet.add(entryKey);
-                if (grp) {
-                    getAllNestedGroups(grp, rawEntries()).forEach(ng => offSet.add(ng.key));
-                }
-                activeSet = activeSet.filter(t => !offSet.has(t));
+                const off = new Set([entryKey]);
+                if (grp) getAllNestedGroups(grp, entries).forEach(ng => off.add(ng.key));
+                activeSet = activeSet.filter(t => !off.has(t));
             }
-        } else if (mode === "always_one") {
-            if (active === entryKey) return;
-            active = entryKey;
         } else {
-            if (active === entryKey) { active = null; }
-            else { active = entryKey; }
+            active = value ? entryKey : null;
         }
         save();
         refresh(true);
     }
 
 
+    // ── 图变更钩子（每张图一层，子图内部改动也能触发刷新） ──
+    const _hookedGraphs = new WeakSet();
+
+    function ensureGraphHooks(g) {
+        if (!g || typeof g.change !== "function" || _hookedGraphs.has(g)) return;
+        _hookedGraphs.add(g);
+        const orig = g.change;
+        g.change = function () {
+            if (!selfChanging) dirty = true;
+            return orig.apply(this, arguments);
+        };
+    }
+
+    function markGraphsChanged(graphs) {
+        const seen = new Set();
+        (graphs || []).forEach(g => {
+            if (!g || typeof g.change !== "function" || seen.has(g)) return;
+            seen.add(g);
+            try { g.change(); } catch (_) {}
+        });
+    }
+
+    ensureGraphHooks(hostGraph());
+
+
+    // ── 设置弹窗（原生 UI 下没有缩放/主题色：那是老年关怀版的东西） ──
     let _settingsCleanup = null;
 
-    // 设置弹窗：齿轮 / 右键菜单都走这里，参数改动即时生效并落盘
-    function showSettings(x, y) {
+    function showSettings() {
         if (_settingsCleanup) { _settingsCleanup(); _settingsCleanup = null; }
 
-        let _initialSettingsScale = uiScale;
-        let _needsNodeHeightRefresh = false;
-        let sgCheck = null;
-
         const overlay = document.createElement("div");
-        overlay.id = "mk_ig_overlay";
+        overlay.id = "mk_igy_overlay";
         Object.assign(overlay.style, {
             position: "fixed", inset: "0", zIndex: "99998",
             background: "transparent", cursor: "default",
@@ -741,11 +511,13 @@ function buildIgnoreGroupsUI(node) {
         document.body.appendChild(overlay);
 
         const pop = document.createElement("div");
-        pop.id = "mk_ig_pop";
+        pop.id = "mk_igy_pop";
         Object.assign(pop.style, {
+            // 位置由 placePopup() 按节点位置算，先藏起来量尺寸，避免闪到左上角
             position: "fixed",
-            left: Math.min(x, innerWidth - 280) + "px",
-            top: Math.min(y, innerHeight - 680) + "px",
+            left: "0px",
+            top: "0px",
+            visibility: "hidden",
             background: "#2a2a2a", border: "1px solid #555",
             borderRadius: "8px", padding: "14px 18px",
             zIndex: "99999", minWidth: "250px",
@@ -753,18 +525,15 @@ function buildIgnoreGroupsUI(node) {
             color: "#e0e0e0", fontFamily: "inherit",
         });
 
+        let _rafId = 0;
+
         function closePopup() {
+            if (_rafId) { cancelAnimationFrame(_rafId); _rafId = 0; }
             if (overlay.parentNode) overlay.remove();
             if (pop.parentNode) pop.remove();
             document.removeEventListener("keydown", onEsc);
             document.removeEventListener("mousedown", closeColorPanel);
             _settingsCleanup = null;
-            // 改过缩放就把节点尺寸重算一次（行高变了）
-            if (_needsNodeHeightRefresh) {
-                _needsNodeHeightRefresh = false;
-                node.size = [calcWidth(), calcHeight()];
-                markGraphsChanged([hostGraph()]);
-            }
         }
         _settingsCleanup = closePopup;
 
@@ -774,95 +543,82 @@ function buildIgnoreGroupsUI(node) {
         function onEsc(e) { if (e.key === "Escape") closePopup(); }
         document.addEventListener("keydown", onEsc);
 
-        function applyAll() {
-            filter = fInput.value;
-            colorFilter = cFilter;
-            nameColor = cInput.value || null;
-            igDisable = dRadioDisable.checked;
-            sortOrder = sSelect.value;
-            const newMode = mSelect.value;
-            const newScale = parseFloat(scaleInput.value) || 1.0;
+        const mkLabel = (text, marginBottom = "4px") => {
+            const el = document.createElement("div");
+            el.textContent = text;
+            Object.assign(el.style, {
+                fontSize: "13px", fontWeight: "bold", marginBottom,
+            });
+            return el;
+        };
 
-            const wasIncludeSubgraphs = includeSubgraphs;
-            if (sgCheck) includeSubgraphs = !!sgCheck.checked;
-
-            uiScale = newScale;
-            updateDynamicStyles();
-
-            if (wasIncludeSubgraphs !== includeSubgraphs) {
-                // 分组集合换了（多了/少了子图里的组）：缓存与「上一轮的键」都得清
-                rawEntries(true);
-                lastSig = "";
-                prevVisibleKeys = new Set();
-            }
-
-            if (Math.abs(newScale - _initialSettingsScale) > 0.001) {
-                _needsNodeHeightRefresh = true;
-            }
-
-            // 切模式时把「当前打开的是哪几组」迁移过去，不要清空成默认
-            if (newMode !== mode) {
-                if (newMode === "default") {
-                    activeSet = visible().map(g => g.key);
-                } else if (newMode === "always_one") {
-                    const fl = visible();
-                    const ft = new Set(fl.map(g => g.key));
-                    if (activeSet && activeSet.length) {
-                        const match = activeSet.find(t => ft.has(t));
-                        active = match || (fl.length ? fl[0].key : null);
-                    } else {
-                        active = fl.length ? fl[0].key : null;
-                    }
-                    activeSet = null;
-                } else {
-                    const fl = visible();
-                    const ft = new Set(fl.map(g => g.key));
-                    if (activeSet && activeSet.length) {
-                        const match = activeSet.find(t => ft.has(t));
-                        active = match || null;
-                    } else if (mode === "always_one" && active && ft.has(active)) {
-                        /* keep */
-                    } else {
-                        active = null;
-                    }
-                    activeSet = null;
-                }
-                mode = newMode;
-            } else {
-                if (mode === "always_one" && !active) {
-                    const list = visible();
-                    if (list.length) active = list[0].key;
-                }
-            }
-            save();
-            refresh(true);
-        }
+        const mkInputStyle = (el, marginBottom = "14px") => {
+            Object.assign(el.style, {
+                width: "100%", padding: "5px 8px", fontSize: "13px",
+                background: "#1a1a1a", border: "1px solid #555", borderRadius: "4px",
+                color: "#e0e0e0", outline: "none", boxSizing: "border-box", marginBottom,
+            });
+            return el;
+        };
 
         const titleEl = document.createElement("div");
-        titleEl.textContent = "🎮  MK-禁用（忽略）多组 设置";
+        titleEl.textContent = `⚙ MK 禁用（忽略）${variant.label} V2 设置`;
         Object.assign(titleEl.style, {
             fontSize: "15px", fontWeight: "bold", marginBottom: "14px",
             color: "#e0e0e0", borderBottom: "1px solid #444", paddingBottom: "8px",
         });
         pop.appendChild(titleEl);
 
-        const dLabel = document.createElement("div");
-        dLabel.textContent = "路由控制";
-        Object.assign(dLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "6px" });
-        pop.appendChild(dLabel);
+        function applyAll() {
+            filter = fInput.value;
+            colorFilter = cFilter;
+            igDisable = dRadioDisable.checked;
+            sortOrder = sSelect.value;
+            includeSubgraphs = !!sgCheck.checked;
 
+            const newMode = mSelect.value;
+            if (newMode !== mode) {
+                if (newMode === "default") {
+                    activeSet = visible().map(g => g.key);
+                } else if (newMode === "always_one") {
+                    const fl = visible();
+                    const ft = new Set(fl.map(g => g.key));
+                    const match = (activeSet || []).find(t => ft.has(t));
+                    active = match || (fl.length ? fl[0].key : null);
+                    activeSet = null;
+                } else {
+                    const fl = visible();
+                    const ft = new Set(fl.map(g => g.key));
+                    const match = (activeSet || []).find(t => ft.has(t));
+                    active = match || null;
+                    activeSet = null;
+                }
+                mode = newMode;
+            } else if (mode === "always_one" && !active) {
+                const list = visible();
+                if (list.length) active = list[0].key;
+            }
+
+            save();
+            _widgetSig = "";   // 过滤/排序/分组范围变了，widget 需要重建
+            refresh(true);
+            applyScale();      // 重建出来的 widget 要重新套一遍缩放
+        }
+
+        // 路由控制
+        pop.appendChild(mkLabel("路由控制", "6px"));
         const dRow = document.createElement("div");
         Object.assign(dRow.style, { display: "flex", alignItems: "center", gap: "20px", marginBottom: "14px" });
 
         const dRadioBypass = document.createElement("input");
-        dRadioBypass.type = "radio"; dRadioBypass.name = "mk_ig_close_mode";
+        dRadioBypass.type = "radio"; dRadioBypass.name = "mk_igy_close_mode";
         dRadioBypass.value = "bypass"; dRadioBypass.checked = !igDisable; dRadioBypass.style.cursor = "pointer";
         const dLblBypass = document.createElement("label");
         dLblBypass.style.cursor = "pointer"; dLblBypass.style.fontSize = "13px";
         dLblBypass.appendChild(dRadioBypass); dLblBypass.appendChild(document.createTextNode(" 绕过（ctrl+b）"));
 
         const dRadioDisable = document.createElement("input");
-        dRadioDisable.type = "radio"; dRadioDisable.name = "mk_ig_close_mode";
+        dRadioDisable.type = "radio"; dRadioDisable.name = "mk_igy_close_mode";
         dRadioDisable.value = "disable"; dRadioDisable.checked = !!igDisable; dRadioDisable.style.cursor = "pointer";
         const dLblDisable = document.createElement("label");
         dLblDisable.style.cursor = "pointer"; dLblDisable.style.fontSize = "13px";
@@ -872,14 +628,14 @@ function buildIgnoreGroupsUI(node) {
         dRadioBypass.addEventListener("change", applyAll);
         dRadioDisable.addEventListener("change", applyAll);
 
-        // 子图内的编组：默认一起列出来（改的是子图定义，所有实例同步生效）
+        // 包含子图分组
         const sgRow = document.createElement("label");
         sgRow.title = "把子图内部的编组也列出来。开关改的是子图定义，所有实例一起生效。";
         Object.assign(sgRow.style, {
             display: "flex", alignItems: "center", gap: "8px",
             fontSize: "13px", marginBottom: "14px", cursor: "pointer", userSelect: "none",
         });
-        sgCheck = document.createElement("input");
+        const sgCheck = document.createElement("input");
         sgCheck.type = "checkbox";
         sgCheck.checked = !!includeSubgraphs;
         sgCheck.style.cursor = "pointer";
@@ -890,18 +646,10 @@ function buildIgnoreGroupsUI(node) {
         pop.appendChild(sgRow);
         sgCheck.addEventListener("change", applyAll);
 
-        const fLabel = document.createElement("div");
-        fLabel.textContent = "关键词筛选";
-        Object.assign(fLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "4px" });
-        pop.appendChild(fLabel);
-
-        const fInput = document.createElement("input");
+        // 关键词筛选
+        pop.appendChild(mkLabel("关键词筛选"));
+        const fInput = mkInputStyle(document.createElement("input"));
         fInput.type = "text"; fInput.value = filter; fInput.placeholder = "留空 = 显示所有组";
-        Object.assign(fInput.style, {
-            width: "100%", padding: "5px 8px", fontSize: "13px",
-            background: "#1a1a1a", border: "1px solid #555", borderRadius: "4px",
-            color: "#e0e0e0", outline: "none", boxSizing: "border-box", marginBottom: "14px",
-        });
         pop.appendChild(fInput);
         let filterTimer = null;
         fInput.addEventListener("input", () => {
@@ -909,11 +657,8 @@ function buildIgnoreGroupsUI(node) {
             filterTimer = setTimeout(applyAll, 200);
         });
 
-        const cLabel = document.createElement("div");
-        cLabel.textContent = "颜色筛选";
-        Object.assign(cLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "4px" });
-        pop.appendChild(cLabel);
-
+        // 颜色筛选
+        pop.appendChild(mkLabel("颜色筛选"));
         let cFilter = colorFilter || "none";
 
         const cdContainer = document.createElement("div");
@@ -954,7 +699,6 @@ function buildIgnoreGroupsUI(node) {
 
         let cdPanel = null;
 
-        // 颜色选项从「画布里真实存在的组颜色」里取，避免给一堆用不到的颜色
         function buildColorOptions() {
             const allRaw = rawEntries();
             const colorMap = new Map();
@@ -972,7 +716,7 @@ function buildIgnoreGroupsUI(node) {
                 const item = document.createElement("div");
                 Object.assign(item.style, {
                     display: "flex", alignItems: "center", gap: "8px",
-                    padding: "5px 8px", cursor: "pointer", fontSize: "13px", transition: "background 0.15s",
+                    padding: "5px 8px", cursor: "pointer", fontSize: "13px",
                 });
                 item.addEventListener("mouseenter", () => { item.style.background = "#3a3a3a"; });
                 item.addEventListener("mouseleave", () => { item.style.background = "transparent"; });
@@ -995,8 +739,8 @@ function buildIgnoreGroupsUI(node) {
             }
             cdPanel.appendChild(makeColorItem("#2a2a2a", "无", "none", false, true));
             colors.forEach(c => {
-                if (c === "__transparent__") { cdPanel.appendChild(makeColorItem("#2A2A2A", "透明色", "__transparent__", true, false)); }
-                else { cdPanel.appendChild(makeColorItem(c, c.toUpperCase(), c, false, false)); }
+                if (c === "__transparent__") cdPanel.appendChild(makeColorItem("#2A2A2A", "透明色", "__transparent__", true, false));
+                else cdPanel.appendChild(makeColorItem(c, c.toUpperCase(), c, false, false));
             });
             cdContainer.appendChild(cdPanel);
         }
@@ -1011,136 +755,158 @@ function buildIgnoreGroupsUI(node) {
         };
         document.addEventListener("mousedown", closeColorPanel);
 
-        const mLabel = document.createElement("div");
-        mLabel.textContent = "切换模式";
-        Object.assign(mLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "4px" });
-        pop.appendChild(mLabel);
-
-        const mSelect = document.createElement("select");
-        Object.assign(mSelect.style, {
-            width: "100%", padding: "5px 8px", fontSize: "13px",
-            background: "#1a1a1a", border: "1px solid #555", borderRadius: "4px",
-            color: "#e0e0e0", outline: "none", boxSizing: "border-box", marginBottom: "14px",
-        });
+        // 切换模式
+        pop.appendChild(mkLabel("切换模式"));
+        const mSelect = mkInputStyle(document.createElement("select"));
         [["default", "默认"], ["always_one", "始终开启1个"], ["at_most_one", "最多开启1个"]].forEach(([val, txt]) => {
             const opt = document.createElement("option"); opt.value = val; opt.textContent = txt; mSelect.appendChild(opt);
         });
         mSelect.value = mode; pop.appendChild(mSelect);
         mSelect.addEventListener("change", applyAll);
 
-        const sLabel = document.createElement("div");
-        sLabel.textContent = "排序";
-        Object.assign(sLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "4px" });
-        pop.appendChild(sLabel);
-
-        const sSelect = document.createElement("select");
-        Object.assign(sSelect.style, {
-            width: "100%", padding: "5px 8px", fontSize: "13px",
-            background: "#1a1a1a", border: "1px solid #555", borderRadius: "4px",
-            color: "#e0e0e0", outline: "none", boxSizing: "border-box", marginBottom: "14px",
-        });
+        // 排序
+        pop.appendChild(mkLabel("排序"));
+        const sSelect = mkInputStyle(document.createElement("select"));
         [["position", "按位置"], ["alphabet", "按首字母"]].forEach(([val, txt]) => {
             const opt = document.createElement("option"); opt.value = val; opt.textContent = txt; sSelect.appendChild(opt);
         });
         sSelect.value = sortOrder; pop.appendChild(sSelect);
         sSelect.addEventListener("change", applyAll);
 
-        const scaleLabel = document.createElement("div");
-        scaleLabel.textContent = "UI组件大小";
-        Object.assign(scaleLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "4px" });
-        pop.appendChild(scaleLabel);
+        // UI 组件大小（只有老年关怀版有）：把原生开关和文字一起放大
+        if (variant.withScale) {
+            pop.appendChild(mkLabel("UI 组件大小"));
+            const scaleRow = document.createElement("div");
+            Object.assign(scaleRow.style, {
+                display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px",
+            });
 
-        const scaleRow = document.createElement("div");
-        Object.assign(scaleRow.style, { display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" });
+            const scaleInput = document.createElement("input");
+            scaleInput.type = "range";
+            scaleInput.min = String(UI_SCALE_MIN);
+            scaleInput.max = String(UI_SCALE_MAX);
+            scaleInput.step = "0.1";
+            scaleInput.value = String(uiScale);
+            Object.assign(scaleInput.style, {
+                flex: "1", accentColor: "#a89961", cursor: "pointer",
+            });
 
-        const scaleInput = document.createElement("input");
-        scaleInput.type = "range";
-        scaleInput.min = "0.5";
-        scaleInput.max = "5.0";
-        scaleInput.step = "0.1";
-        scaleInput.value = String(uiScale);
-        Object.assign(scaleInput.style, {
-            flex: "1", height: "4px", appearance: "none", background: "#555",
-            borderRadius: "2px", outline: "none", cursor: "pointer",
-        });
-        const scaleVal = document.createElement("span");
-        scaleVal.textContent = uiScale.toFixed(1) + "x";
-        Object.assign(scaleVal.style, { minWidth: "36px", fontSize: "12px", color: "#aaa", textAlign: "right" });
-        scaleRow.appendChild(scaleInput);
-        scaleRow.appendChild(scaleVal);
-        pop.appendChild(scaleRow);
+            const scaleVal = document.createElement("span");
+            scaleVal.textContent = `${Math.round(uiScale * 100)}%`;
+            Object.assign(scaleVal.style, {
+                minWidth: "40px", textAlign: "right", fontSize: "13px", color: "#e0e0e0",
+            });
 
-        scaleInput.addEventListener("input", () => {
-            scaleVal.textContent = (parseFloat(scaleInput.value) || 1.0).toFixed(1) + "x";
-            applyAll();
-        });
+            scaleInput.addEventListener("input", () => {
+                uiScale = Number(scaleInput.value) || UI_SCALE_DEFAULT;
+                scaleVal.textContent = `${Math.round(uiScale * 100)}%`;
+                save();
+                applyScale();
+            });
 
-        const tcLabel = document.createElement("div");
-        tcLabel.textContent = "主题颜色";
-        Object.assign(tcLabel.style, { fontSize: "13px", fontWeight: "bold", marginBottom: "4px" });
-        pop.appendChild(tcLabel);
+            scaleRow.appendChild(scaleInput);
+            scaleRow.appendChild(scaleVal);
+            pop.appendChild(scaleRow);
+        }
+
+        // 开关颜色（原生 toggle 默认只有主题色，暗色下几乎是黑的）
+        const colorLabel = mkLabel("开关颜色");
+        colorLabel.title = "「开」状态下开关的颜色。";
+        pop.appendChild(colorLabel);
 
         const colorRow = document.createElement("div");
-        Object.assign(colorRow.style, { display: "flex", alignItems: "center", gap: "8px", marginBottom: "16px" });
+        Object.assign(colorRow.style, {
+            display: "flex", alignItems: "center", gap: "8px", marginBottom: "16px",
+        });
 
         const cInput = document.createElement("input");
-        cInput.type = "color"; cInput.value = nameColor || "#a89961";
+        cInput.type = "color"; cInput.value = swColor;
         Object.assign(cInput.style, {
             width: "36px", height: "28px", padding: "0",
             border: "1px solid #555", borderRadius: "4px", background: "#1a1a1a", cursor: "pointer",
         });
-        colorRow.appendChild(cInput);
 
         const cHex = document.createElement("input");
-        cHex.type = "text"; cHex.value = nameColor || "#a89961";
+        cHex.type = "text"; cHex.value = swColor;
         Object.assign(cHex.style, {
             flex: "1", padding: "5px 8px", fontSize: "13px",
             background: "#1a1a1a", border: "1px solid #555", borderRadius: "4px",
             color: "#e0e0e0", outline: "none", boxSizing: "border-box",
         });
-        colorRow.appendChild(cHex);
 
-        cInput.addEventListener("input", () => { cHex.value = cInput.value; applyAll(); });
-        cHex.addEventListener("input", () => {
-            if (/^#[0-9a-fA-F]{6}$/.test(cHex.value)) { cInput.value = cHex.value; applyAll(); }
-        });
+        colorRow.appendChild(cInput);
+        colorRow.appendChild(cHex);
         pop.appendChild(colorRow);
 
-        document.body.appendChild(pop);
-        fInput.focus();
-        pop.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
-    }
+        function applyColor() {
+            swColor = cInput.value;
+            save();
+            repaintWidgets();
+        }
 
-    node._mkIgShowSettings = showSettings;
-    node._mkIgSyncGroups = _mkIgSyncGroups;
-
-
-    // 画布变更（拖动分组、加节点、撤销…）只打脏标记，真正的比对交给轮询，
-    // 否则一次拖动会触发几十次全量扫描。selfChanging 用来忽略本节点的写入。
-    // 每张图各挂一层：节点在子图里时，改动发生在子图上而不是根图。
-    const _hookedGraphs = new WeakSet();
-
-    function ensureGraphHooks(g) {
-        if (!g || typeof g.change !== "function" || _hookedGraphs.has(g)) return;
-        _hookedGraphs.add(g);
-        const orig = g.change;
-        g.change = function () {
-            if (!selfChanging) dirty = true;
-            return orig.apply(this, arguments);
-        };
-    }
-
-    // 标记这些图已变更（历史 / 撤销要记一笔），去重后逐个调用
-    function markGraphsChanged(graphs) {
-        const seen = new Set();
-        (graphs || []).forEach(g => {
-            if (!g || typeof g.change !== "function" || seen.has(g)) return;
-            seen.add(g);
-            try { g.change(); } catch (_) {}
+        cInput.addEventListener("input", () => { cHex.value = cInput.value; applyColor(); });
+        cHex.addEventListener("input", () => {
+            if (/^#[0-9a-fA-F]{6}$/.test(cHex.value)) { cInput.value = cHex.value; applyColor(); }
         });
+
+        document.body.appendChild(pop);
+        pop.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); });
+
+        // ── 弹窗定位：始终贴在节点左侧（左边挤不下才翻到右侧），竖直与节点居中对齐 ──
+        // 画布平移 / 缩放 / 节点移动时用 rAF 跟随；尺寸只量一次，避免每帧强制重排。
+        const GAP = 12;   // 与节点之间的间距
+        const EDGE = 8;   // 距浏览器窗口边缘的最小留白
+        let _popW = 0, _popH = 0, _lastPos = "";
+
+        function nodeScreenRect() {
+            // Nodes 2.0 里每个节点就是一个 DOM 元素（.lg-node[data-node-id]），
+            // 直接量它的屏幕矩形，不用再自己算画布平移/缩放
+            try {
+                const el = document.querySelector(
+                    `.lg-node[data-node-id="${CSS.escape(String(node.id))}"]`
+                );
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height) return null;
+                return { left: r.left, top: r.top, width: r.width, height: r.height };
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function placePopup() {
+            if (!pop.parentNode) return;
+            if (!_popW) { _popW = pop.offsetWidth; _popH = pop.offsetHeight; }
+            const rect = nodeScreenRect();
+            let left, top;
+            if (rect) {
+                left = rect.left - _popW - GAP;                        // 优先：节点左侧
+                if (left < EDGE) left = rect.left + rect.width + GAP;  // 左边放不下 → 节点右侧
+                top = rect.top + (rect.height - _popH) / 2;            // 竖直方向与节点居中
+            } else {
+                left = EDGE;
+                top = EDGE;
+            }
+            left = Math.min(Math.max(EDGE, left), Math.max(EDGE, innerWidth - _popW - EDGE));
+            top = Math.min(Math.max(EDGE, top), Math.max(EDGE, innerHeight - _popH - EDGE));
+            const key = Math.round(left) + "," + Math.round(top);
+            if (key !== _lastPos) {
+                _lastPos = key;
+                pop.style.left = Math.round(left) + "px";
+                pop.style.top = Math.round(top) + "px";
+            }
+            if (pop.style.visibility !== "visible") pop.style.visibility = "visible";
+        }
+
+        function trackPopup() {
+            placePopup();
+            _rafId = requestAnimationFrame(trackPopup);
+        }
+        trackPopup();
     }
 
-    ensureGraphHooks(hostGraph());
+    node._mkIgyShowSettings = showSettings;
+    node._mkIgySync = _mkIgySync;
 
 
     // 用户手动 ctrl+b / ctrl+m 后，等 ComfyUI 处理完再看
@@ -1152,7 +918,6 @@ function buildIgnoreGroupsUI(node) {
     }
     document.addEventListener("keydown", onKeyDown);
 
-
     // 后台标签页不轮询，切回来补一次
     let pageVisible = !document.hidden;
     function onVisibilityChange() {
@@ -1162,27 +927,26 @@ function buildIgnoreGroupsUI(node) {
     }
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-
-    // 记住上一轮的分组归属图：节点被拖进/拖出子图时整块状态要重来
     let _lastHost = null;
 
     const timer = setInterval(() => {
-        // 节点被删掉：清掉所有挂在 document 上的东西
+        // 节点被删掉：收摊
         if (!node.graph) {
             clearInterval(timer);
-            mountObserver.disconnect();
-            if (mountFrame !== null) cancelAnimationFrame(mountFrame);
+            if (_colorStyleEl) { _colorStyleEl.remove(); _colorStyleEl = null; }
+            if (_scaleStyleEl) { _scaleStyleEl.remove(); _scaleStyleEl = null; }
             document.removeEventListener("visibilitychange", onVisibilityChange);
             document.removeEventListener("keydown", onKeyDown);
-            const s = document.getElementById(_styleId);
-            if (s) s.remove();
             return;
         }
 
         const host = hostGraph();
         if (!host || !host._nodes || host._nodes.indexOf(node) < 0) return;
 
-        // 节点换了张图（拖进/拖出子图）：缓存、签名、上一轮可见集合全部作废
+        // node.id 在加入画布后才分配，配色 CSS 的选择器要跟着刷新
+        syncColorStyle();
+
+        // 节点被拖进/拖出子图：缓存、签名、widget 全部重来
         if (host !== _lastHost) {
             _lastHost = host;
             ensureGraphHooks(host);
@@ -1190,6 +954,7 @@ function buildIgnoreGroupsUI(node) {
             lastSig = "";
             lastStateSig = "";
             prevVisibleKeys = new Set();
+            _widgetSig = "";
             _preserveActive = true;
             dirty = true;
         }
@@ -1202,7 +967,7 @@ function buildIgnoreGroupsUI(node) {
             const list = visible(cachedAll);
             const sig = list.map(g => g.key).join("\x00");
             const listChanged = (sig !== lastSig);
-            const stateSig = computeStateSig(list, cachedAll);
+            const stateSig = computeStateSig(list);
             const stateChanged = (stateSig !== lastStateSig);
 
             if (listChanged || stateChanged) {
@@ -1210,11 +975,10 @@ function buildIgnoreGroupsUI(node) {
                 selfChanging = true;
                 try {
                     const syncChanged = syncExternalState(cachedAll);
-                    updateDynamicStyles();
                     if (listChanged || syncChanged) {
                         refresh(true);
                     } else {
-                        buildDom(true);
+                        syncWidgets(list);
                     }
                     markGraphsChanged([host]);
                 } finally {
@@ -1224,13 +988,79 @@ function buildIgnoreGroupsUI(node) {
         }
     }, POLL_MS);
 
+    // 外部改动（别处 ctrl+b/m、新增分组）回灌到 active / activeSet
+    function syncExternalState(cachedAll) {
+        const host = hostGraph();
+        if (!host || !host._nodes || host._nodes.indexOf(node) < 0) return false;
 
-    updateDynamicStyles();
+        let changed = false;
+
+        if (mode === "default") {
+            if (!Array.isArray(activeSet)) return false;
+            rawEntries().forEach(g => {
+                const gs = getGroupState(g, cachedAll);
+                const isActive = activeSet.includes(g.key);
+                if (gs === true && !isActive) {
+                    activeSet.push(g.key);
+                    changed = true;
+                } else if (gs === false && isActive) {
+                    activeSet = activeSet.filter(t => t !== g.key);
+                    changed = true;
+                }
+            });
+        } else {
+            const filteredList = visible(cachedAll);
+            if (mode === "always_one") {
+                if (active) {
+                    const grp = filteredList.find(g => g.key === active);
+                    if (grp && getGroupState(grp, cachedAll) === false) {
+                        const nextActive = filteredList.find(g => getGroupState(g, cachedAll) === true);
+                        active = nextActive ? nextActive.key : (filteredList.length ? filteredList[0].key : null);
+                        changed = true;
+                    } else if (!grp) {
+                        active = filteredList.length
+                            ? (filteredList.find(g => getGroupState(g, cachedAll) === true) || filteredList[0]).key
+                            : null;
+                        changed = true;
+                    }
+                }
+                if (!active && filteredList.length) {
+                    const firstActive = filteredList.find(g => getGroupState(g, cachedAll) === true);
+                    if (firstActive) {
+                        active = firstActive.key;
+                        changed = true;
+                    }
+                }
+            } else if (mode === "at_most_one") {
+                if (active) {
+                    const grp = filteredList.find(g => g.key === active);
+                    if (!grp || getGroupState(grp, cachedAll) === false) {
+                        active = null;
+                        changed = true;
+                    }
+                }
+                if (!active) {
+                    for (const g of filteredList) {
+                        if (getGroupState(g, cachedAll) === true) {
+                            active = g.key;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (changed) save();
+        return changed;
+    }
+
+
+    // 首屏
+    ensureSettingsButton();
+    syncColorStyle(true);
     refresh(false);
+    applyScale();      // 「设置」按钮也要套上缩放
     lastStateSig = computeStateSig(visible());
     dirty = false;
-
-    node.size = [calcWidth(), calcHeight()];
-
-    requestAnimationFrame(() => { rootEl.style.visibility = "visible"; });
 }
