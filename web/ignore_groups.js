@@ -18,6 +18,7 @@ import {
     bypassGroup,
     restoreGroup,
 } from "./mk_ignore_groups_core.js";
+import { clearToggleColor, paintToggleColor } from "./mk_switch_color.js";
 
 const NODE_TYPE = "MK_IgnoreGroupsYouthV2";
 
@@ -189,36 +190,16 @@ function buildIgnoreGroupsUI(node) {
         }).join("\x00");
     }
 
-    // 颜色深浅决定文字用黑还是白（浅色底上白字看不清）
-    function isLightColor(hex) {
-        if (!hex || hex.length < 7) return false;
-        const r = parseInt(hex.slice(1, 3), 16);
-        const g = parseInt(hex.slice(3, 5), 16);
-        const b = parseInt(hex.slice(5, 7), 16);
-        return (0.299 * r + 0.587 * g + 0.114 * b) > 150;
-    }
+    // 颜色深浅决定文字用黑还是白 → 见 web/mk_switch_color.js 的 isLightColor
 
     // Nodes 2.0（Vue 渲染）下开关是 ToggleGroup 的两个分段按钮，
     // 选中态写死在样式表里（data-[state=on]:bg-secondary-background），
     // 不走 canvas 的 drawWidget，所以只能补一段「只作用于本节点」的 CSS。
-    let _colorStyleEl = null;
-    let _colorKey = "";    function syncColorStyle(force) {
-        const key = `${node.id}|${swColor}`;
-        if (!force && key === _colorKey) return;
-        _colorKey = key;
-
-        if (!_colorStyleEl) {
-            _colorStyleEl = document.createElement("style");
-            document.head.appendChild(_colorStyleEl);
-        }
-        _colorStyleEl.id = "mk-igy-color-" + (node.id ?? "0");
-        const safe = /^#[0-9a-fA-F]{6}$/.test(swColor) ? swColor : "#a89961";
-        const fg = isLightColor(safe) ? "#1b1b1b" : "#ffffff";
-        const sel = `.lg-node[data-node-id="${node.id}"]`;
-        _colorStyleEl.textContent =
-            `${sel} [data-state="on"] {` +
-            ` background-color: ${safe} !important; color: ${fg} !important; }` +
-            `${sel} [data-state="on"]:hover { background-color: ${safe} !important; }`;
+    // 具体实现与「MK 图像保存 V2」共用，见 web/mk_switch_color.js。
+    function syncColorStyle(force) {
+        // force 只用于语义上强调「必须重刷」，paintToggleColor 内部按 node.id + 颜色幂等，
+        // 重复调用不会重写样式表，所以这里忽略该参数即可。
+        paintToggleColor(node, swColor);
     }
 
     // 换色后重刷一次样式表（Vue 侧读到新 CSS 会自己重绘，不用碰 canvas）
@@ -825,7 +806,7 @@ function buildIgnoreGroupsUI(node) {
         // 节点被删掉：收摊
         if (!node.graph) {
             clearInterval(timer);
-            if (_colorStyleEl) { _colorStyleEl.remove(); _colorStyleEl = null; }
+            clearToggleColor(node);
             document.removeEventListener("visibilitychange", onVisibilityChange);
             document.removeEventListener("keydown", onKeyDown);
             return;

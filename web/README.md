@@ -12,6 +12,8 @@ ComfyUI 启动时会加载本目录下所有 `.js`。
 | `any_switch.js` | `MK_AnySwitchV2`（MK 任意切换 V2） | 动态增减输入端 + 槽位类型跟随 |
 | `prompt_concat.js` | `MK_PromptConcatV2`（MK 提示词拼接 V2） | 动态增减提示词输入端 |
 | `ignore_groups.js` | `MK_IgnoreGroupsYouthV2`（MK 禁用（忽略）青春版 V2） | 每组一个原生开关 + 设置按钮 |
+| `save_image.js` | `MK_SaveImageV2`（MK 图像保存 V2） | 「保存元数据」「仅预览」两个开关换成暗金色（纯装饰，无功能改动） |
+| `mk_switch_color.js` | —（纯函数模块） | Nodes 2.0 开关（ToggleGroup）配色，上面两个节点共用 |
 | `mk_ignore_groups_core.js` | —（纯函数模块） | 编组扫描 / 状态判定 / 开关落点 |
 | `h3_media_loader.js` | `MK_MinimaxH3MediaLoader`（MK 多媒体素材加载） | 素材槽位面板 |
 
