@@ -431,8 +431,12 @@ app.registerExtension({
             this._lensBeforeEl = lensBefore;
             this._lensAfterEl = lensAfter;
 
-            // 鼠标在预览区内移动即拖动分割线（官方同款交互），同时驱动放大镜
-            const moveTo = (clientX, clientY) => {
+            // 鼠标在预览区内移动即驱动分割线与放大镜。
+            //
+            // 分割线默认「悬停跟随」（与官方 ImageCompare 一致），但**放大镜开着时不跟随**：
+            // 看细节本来就要来回移动鼠标，如果线跟着跑，对比位置就被带偏了。
+            // 放大镜开启期间，分割线只在按住拖动时移动（dragging=true）。
+            const moveTo = (clientX, clientY, dragging) => {
                 const rect = view.getBoundingClientRect();
                 if (!rect.width) return;
                 // 画布可以缩放，getBoundingClientRect 是屏幕 px，样式用的是 CSS px，
@@ -441,20 +445,22 @@ app.registerExtension({
                 const vx = (clientX - rect.left) / k;
                 const vy = (clientY - rect.top) / k;
 
-                // 分割线按比例算，与缩放无关
-                const pct = (vx / Math.max(1, view.clientWidth)) * 100;
-                this.mkPosition = Math.max(0.5, Math.min(99.5, pct));
-                this.applyPosition();
+                if (!this.mkLensOn || dragging) {
+                    // 分割线按比例算，与缩放无关
+                    const pct = (vx / Math.max(1, view.clientWidth)) * 100;
+                    this.mkPosition = Math.max(0.5, Math.min(99.5, pct));
+                    this.applyPosition();
+                }
 
                 this.updateLens(vx, vy);
             };
-            view.addEventListener("mousemove", (event) => moveTo(event.clientX, event.clientY));
+            view.addEventListener("mousemove", (event) => moveTo(event.clientX, event.clientY, false));
             view.addEventListener("pointerdown", (event) => {
-                moveTo(event.clientX, event.clientY);
+                moveTo(event.clientX, event.clientY, true);
                 view.setPointerCapture?.(event.pointerId);
             });
             view.addEventListener("pointermove", (event) => {
-                if (event.buttons) moveTo(event.clientX, event.clientY);
+                if (event.buttons) moveTo(event.clientX, event.clientY, true);
             });
             // 光标离开整个面板才收起放大镜。
             // 不能绑在 view 上：调倍率的滑块在顶部工具条里，鼠标往上一移就离开 view 了，
@@ -542,8 +548,12 @@ app.registerExtension({
             if (this._lensBtn) {
                 this._lensBtn.classList.toggle("is-on", this.mkLensOn);
                 this._lensBtn.title = this.mkLensOn
-                    ? "放大镜已开启：光标移到预览图上即可放大局部"
+                    ? "放大镜已开启：移动鼠标只放大局部，分割线要按住拖动才移动"
                     : "放大镜：开启后光标处出现圆形放大视图";
+            }
+            // 开启时悬停不再拖分割线，光标也从「左右拖」改成十字，避免误导
+            if (this._viewEl) {
+                this._viewEl.style.cursor = this.mkLensOn ? "crosshair" : "";
             }
             if (!this.mkLensOn && this._lensEl) {
                 this._lensEl.style.display = "none";
