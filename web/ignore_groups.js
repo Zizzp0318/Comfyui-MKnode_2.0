@@ -1,10 +1,7 @@
-// Comfyui_MKnode —— MK 禁用（忽略）两个版本共用的前端
+// Comfyui_MKnode —— MK 禁用（忽略）青春版 V2 前端
 //
-// 老年关怀版（MK_IgnoreGroupsV2）与青春版（MK_IgnoreGroupsYouthV2）用**同一套 UI**：
-// ComfyUI 原生 widget —— 每个编组 = 一个原生开关（toggle），设置入口 = 一个原生按钮。
-//
-// 唯一差别：老年关怀版多一个「UI 组件大小」，能把开关和文字一起放大（给眼睛吃力的场景用）；
-// 青春版不提供这一项，尺寸完全跟随 ComfyUI 默认行为。
+// 把当前画布的所有编组列成开关，一键切整组。界面全部用 ComfyUI 原生 widget：
+// 每组一个原生开关（toggle），顶部一个「设置」按钮。
 //
 // 分组扫描与状态判定在 web/mk_ignore_groups_core.js（纯函数）。
 // 开关状态存在节点 properties（mk_ig_*）里，随工作流保存；widget 设为 serialize:false，
@@ -22,11 +19,7 @@ import {
     restoreGroup,
 } from "./mk_ignore_groups_core.js";
 
-// 两种节点共用一套 UI，只有「能不能放大」不同
-const VARIANTS = {
-    MK_IgnoreGroupsV2: { label: "老年关怀版", withScale: true },
-    MK_IgnoreGroupsYouthV2: { label: "青春版", withScale: false },
-};
+const NODE_TYPE = "MK_IgnoreGroupsYouthV2";
 
 // 分组与节点状态都不是响应式的，只能定时比对
 const POLL_MS = 500;
@@ -34,19 +27,11 @@ const POLL_MS = 500;
 // 默认宽度：原生 widget 的名字列比较窄，给个稍宽一点的起点，用户仍可自由拖
 const DEFAULT_WIDTH = 280;
 
-// 放大用的基准：原生 widget 的默认行高，以及缩放范围
-const BASE_WIDGET_H = 24;
-const BASE_FONT_PX = 12;
-const UI_SCALE_MIN = 0.8;
-const UI_SCALE_MAX = 2.0;
-const UI_SCALE_DEFAULT = 1.0;
-
 app.registerExtension({
-    name: "Comfyui_MKnode.IgnoreGroups",
+    name: "Comfyui_MKnode.IgnoreGroupsYouthV2",
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
-        const variant = VARIANTS[nodeData.name];
-        if (!variant) return;
+        if (nodeData.name !== NODE_TYPE) return;
 
         const origCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
@@ -58,7 +43,7 @@ app.registerExtension({
             // 同时整段包 try/catch —— 面板挂了也不能让节点加不上。
             setTimeout(() => {
                 try {
-                    buildIgnoreGroupsUI(self, variant);
+                    buildIgnoreGroupsUI(self);
                 } catch (err) {
                     console.error("[MK] 禁用（忽略）面板初始化失败", err);
                 }
@@ -76,7 +61,7 @@ app.registerExtension({
         nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
             if (origGetExtra) origGetExtra.apply(this, arguments);
             options.unshift({
-                content: `⚙ MK 禁用（忽略）${variant.label} V2 设置`,
+                content: "⚙ MK 禁用（忽略）青春版 V2 设置",
                 callback: () => this._mkIgyShowSettings?.(),
             });
         };
@@ -84,7 +69,7 @@ app.registerExtension({
 });
 
 
-function buildIgnoreGroupsUI(node, variant) {
+function buildIgnoreGroupsUI(node) {
 
     let filter = "";
     let mode = "default";          // default | always_one | at_most_one
@@ -97,11 +82,6 @@ function buildIgnoreGroupsUI(node, variant) {
     // 开关颜色：Nodes 2.0 的开关是 ToggleGroup 的分段按钮，选中态由样式表写死，
     // 这里靠 syncColorStyle 注入一段只作用于本节点的 CSS 来上色。
     let swColor = "#a89961";
-    // UI 组件大小：只有老年关怀版用得上（青春版固定 1.0）
-    let uiScale = UI_SCALE_DEFAULT;
-    // 正在按存档恢复属性：这期间只套样式，不按内容改节点尺寸，
-    // 否则每次打开工作流都会把用户拖好的节点大小顶掉
-    let _configuring = false;
     let selfChanging = false;
     let dirty = true;
 
@@ -115,7 +95,6 @@ function buildIgnoreGroupsUI(node, variant) {
         if (node.properties.mk_ig_color_filter != null) colorFilter = node.properties.mk_ig_color_filter;
         if (node.properties.mk_ig_include_subgraphs != null) includeSubgraphs = !!node.properties.mk_ig_include_subgraphs;
         if (node.properties.mk_ig_switch_color != null) swColor = node.properties.mk_ig_switch_color;
-        if (node.properties.mk_ig_ui_scale != null) uiScale = Number(node.properties.mk_ig_ui_scale) || UI_SCALE_DEFAULT;
     }
 
     function save() {
@@ -129,7 +108,6 @@ function buildIgnoreGroupsUI(node, variant) {
         node.properties.mk_ig_color_filter = colorFilter;
         node.properties.mk_ig_include_subgraphs = includeSubgraphs;
         node.properties.mk_ig_switch_color = swColor;
-        node.properties.mk_ig_ui_scale = uiScale;
     }
 
     // 载入工作流 / 撤销后重新读属性
@@ -145,20 +123,13 @@ function buildIgnoreGroupsUI(node, variant) {
             ? !!node.properties.mk_ig_include_subgraphs
             : true;
         swColor = (node.properties && node.properties.mk_ig_switch_color) || "#a89961";
-        uiScale = (node.properties && Number(node.properties.mk_ig_ui_scale)) || UI_SCALE_DEFAULT;
         lastSig = "";
         lastStateSig = "";
         prevVisibleKeys = new Set();
         _preserveActive = true;
         _widgetSig = "";
         dirty = true;
-        _configuring = true;
-        try {
-            refresh(true);
-        } finally {
-            _configuring = false;
-        }
-        applyScale();
+        refresh(true);
     }
 
     // ── 宿主图：节点可能在根图，也可能被拖进子图 ──
@@ -255,58 +226,6 @@ function buildIgnoreGroupsUI(node, variant) {
         syncColorStyle(true);
     }
 
-    // ── UI 组件大小（只有老年关怀版有）──
-    // 原生 widget 的尺寸由 ComfyUI 决定，放大只能靠两条腿走：
-    //   1) 给每个 widget 报一个更高的行高 —— Vue 渲染器读
-    //      computedHeight ?? computeLayoutSize().minHeight ?? computeSize()[1] ?? 20
-    //   2) 注入只作用于本节点的 CSS 把文字一起放大 —— Tailwind 给子元素写了固定
-    //      font-size，靠继承改不动，只能 !important 覆盖
-    let _scaleStyleEl = null;
-
-    function applyScale() {
-        if (!variant.withScale) return;
-        const s = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Number(uiScale) || 1));
-        const rowH = Math.round(BASE_WIDGET_H * s);
-        const fontPx = Math.round(BASE_FONT_PX * s * 10) / 10;
-
-        // 逐个属性设，各自 try/catch：某些 widget 把 height 定义成只读 getter，
-        // 直接赋值在严格模式下会抛 TypeError，不能让它把整个初始化带崩
-        for (const w of node.widgets || []) {
-            try { w.computedHeight = rowH; } catch (_) { /* 只读，跳过 */ }
-            try { w.computeLayoutSize = () => ({ minHeight: rowH }); } catch (_) { /* 同上 */ }
-            try { w.height = rowH; } catch (_) { /* 同上 */ }
-        }
-
-        if (!_scaleStyleEl) {
-            _scaleStyleEl = document.createElement("style");
-            document.head.appendChild(_scaleStyleEl);
-        }
-        _scaleStyleEl.id = "mk-ig-scale-" + (node.id ?? "0");
-        const sel = `.lg-node[data-node-id="${CSS.escape(String(node.id))}"]`;
-        _scaleStyleEl.textContent =
-            `${sel} .lg-node-widgets * { font-size: ${fontPx}px !important; }` +
-            `${sel} .lg-node-widget { min-height: ${rowH}px; }`;
-
-        if (!_configuring) fitNodeSize(rowH);
-    }
-
-    /** 行高变了节点要跟着变，否则底部会被裁掉；宽度也按比例给一个起点 */
-    function fitNodeSize(rowH) {
-        try {
-            const ws = node.widgets || [];
-            if (!ws.length) return;
-            const startY = 10;
-            let h = startY;
-            for (const w of ws) h += (w.height || rowH) + 4;
-            const targetH = Math.max(80, Math.round(h + startY));
-            const s = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Number(uiScale) || 1));
-            const targetW = Math.max(220, Math.round(DEFAULT_WIDTH * s));
-            if (Math.abs(node.size[1] - targetH) > 1 || Math.abs(node.size[0] - targetW) > 1) {
-                node.setSize([targetW, targetH]);
-            }
-        } catch (_) { /* 算不出来就保持原样 */ }
-    }
-
     // ── 原生 widget：设置按钮 + 每组一个开关 ──
 
     let _widgets = [];      // 由本节点维护的分组开关
@@ -341,8 +260,6 @@ function buildIgnoreGroupsUI(node, variant) {
             w._mkIgyKey = entry.key;
             _widgets.push(w);
         });
-        // 新建的 widget 也要套上当前缩放
-        applyScale();
     }
 
     // 分组列表变了就重建 widget，否则只同步开关值（不打断用户点击手感）
@@ -574,7 +491,7 @@ function buildIgnoreGroupsUI(node, variant) {
         };
 
         const titleEl = document.createElement("div");
-        titleEl.textContent = `⚙ MK 禁用（忽略）${variant.label} V2 设置`;
+        titleEl.textContent = "⚙ MK 禁用（忽略）青春版 V2 设置";
         Object.assign(titleEl.style, {
             fontSize: "15px", fontWeight: "bold", marginBottom: "14px",
             color: "#e0e0e0", borderBottom: "1px solid #444", paddingBottom: "8px",
@@ -614,7 +531,6 @@ function buildIgnoreGroupsUI(node, variant) {
             save();
             _widgetSig = "";   // 过滤/排序/分组范围变了，widget 需要重建
             refresh(true);
-            applyScale();      // 重建出来的 widget 要重新套一遍缩放
         }
 
         // 路由控制
@@ -785,42 +701,6 @@ function buildIgnoreGroupsUI(node, variant) {
         sSelect.value = sortOrder; pop.appendChild(sSelect);
         sSelect.addEventListener("change", applyAll);
 
-        // UI 组件大小（只有老年关怀版有）：把原生开关和文字一起放大
-        if (variant.withScale) {
-            pop.appendChild(mkLabel("UI 组件大小"));
-            const scaleRow = document.createElement("div");
-            Object.assign(scaleRow.style, {
-                display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px",
-            });
-
-            const scaleInput = document.createElement("input");
-            scaleInput.type = "range";
-            scaleInput.min = String(UI_SCALE_MIN);
-            scaleInput.max = String(UI_SCALE_MAX);
-            scaleInput.step = "0.1";
-            scaleInput.value = String(uiScale);
-            Object.assign(scaleInput.style, {
-                flex: "1", accentColor: "#a89961", cursor: "pointer",
-            });
-
-            const scaleVal = document.createElement("span");
-            scaleVal.textContent = `${Math.round(uiScale * 100)}%`;
-            Object.assign(scaleVal.style, {
-                minWidth: "40px", textAlign: "right", fontSize: "13px", color: "#e0e0e0",
-            });
-
-            scaleInput.addEventListener("input", () => {
-                uiScale = Number(scaleInput.value) || UI_SCALE_DEFAULT;
-                scaleVal.textContent = `${Math.round(uiScale * 100)}%`;
-                save();
-                applyScale();
-            });
-
-            scaleRow.appendChild(scaleInput);
-            scaleRow.appendChild(scaleVal);
-            pop.appendChild(scaleRow);
-        }
-
         // 开关颜色（原生 toggle 默认只有主题色，暗色下几乎是黑的）
         const colorLabel = mkLabel("开关颜色");
         colorLabel.title = "「开」状态下开关的颜色。";
@@ -946,7 +826,6 @@ function buildIgnoreGroupsUI(node, variant) {
         if (!node.graph) {
             clearInterval(timer);
             if (_colorStyleEl) { _colorStyleEl.remove(); _colorStyleEl = null; }
-            if (_scaleStyleEl) { _scaleStyleEl.remove(); _scaleStyleEl = null; }
             document.removeEventListener("visibilitychange", onVisibilityChange);
             document.removeEventListener("keydown", onKeyDown);
             return;
@@ -1072,7 +951,6 @@ function buildIgnoreGroupsUI(node, variant) {
     ensureSettingsButton();
     syncColorStyle(true);
     refresh(false);
-    applyScale();      // 「设置」按钮也要套上缩放
     lastStateSig = computeStateSig(visible());
     dirty = false;
 }
