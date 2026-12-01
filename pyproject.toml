@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "MK 系列 ComfyUI 自定义节点"
 license = "MIT"
 requires-python = ">=3.10"
-# 内存清理节点要用 psutil 统计内存 / 遍历进程；其余都是 ComfyUI 自带依赖
-dependencies = ["psutil"]
+# 内存清理节点要用 psutil 统计内存 / 遍历进程；
+# 遮罩裁剪 / 裁剪恢复要用 opencv-python（ComfyUI 本体不带，scipy 本体自带）
+dependencies = ["psutil", "opencv-python>=4.5"]
 
 [tool.comfy]
 PublisherId = "mknode"

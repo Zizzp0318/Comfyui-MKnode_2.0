@@ -14,8 +14,11 @@ from .batch_images import MKBatchImages
 from .ignore_groups import MKIgnoreGroupsYouth
 from .image_compare import MKImageCompare
 from .image_crop import MKImageCrop
+from .image_merge_mask import MKImageMergeMask
 from .image_selector import MKImageSelector
 from .load_image import MKLoadImage
+from .mask_crop import MKCropRestore, MKMaskCrop
+from .mask_is_empty import MKMaskIsEmpty
 from .memory_cleanup import MKRamCleanup, MKVramCleanup
 from .minimax_h3_media_loader import MKMinimaxH3MediaLoader, MKMinimaxH3MediaUnpack
 from .prompt_concat import MKPromptConcat
@@ -25,6 +28,10 @@ NODE_CLASSES = [
     MKImageSelector,
     MKImageCompare,
     MKImageCrop,
+    MKImageMergeMask,
+    MKMaskCrop,
+    MKCropRestore,
+    MKMaskIsEmpty,
     MKAnySwitch,
     MKBatchImages,
     MKPromptConcat,
@@ -41,6 +48,10 @@ __all__ = [
     "MKImageSelector",
     "MKImageCompare",
     "MKImageCrop",
+    "MKImageMergeMask",
+    "MKMaskCrop",
+    "MKCropRestore",
+    "MKMaskIsEmpty",
     "MKAnySwitch",
     "MKBatchImages",
     "MKPromptConcat",
