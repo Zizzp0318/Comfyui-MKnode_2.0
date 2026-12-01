@@ -13,6 +13,7 @@ from .adaptive_longest_edge import MKAdaptiveLongestEdge
 from .adaptive_megapixels import MKAdaptiveMegapixels
 from .any_switch import MKAnySwitch
 from .batch_images import MKBatchImages
+from .bg_remove import MKBgRemove
 from .ignore_groups import MKIgnoreGroupsYouth
 from .image_compare import MKImageCompare
 from .image_crop import MKImageCrop
@@ -33,6 +34,7 @@ NODE_CLASSES = [
     MKImageCompare,
     MKImageCrop,
     MKImageMergeMask,
+    MKBgRemove,
     MKAdaptiveMegapixels,
     MKAdaptiveLongestEdge,
     MKMaskCrop,
@@ -58,6 +60,7 @@ __all__ = [
     "MKImageCompare",
     "MKImageCrop",
     "MKImageMergeMask",
+    "MKBgRemove",
     "MKAdaptiveMegapixels",
     "MKAdaptiveLongestEdge",
     "MKMaskCrop",

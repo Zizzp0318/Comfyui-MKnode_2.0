@@ -7,6 +7,7 @@ venv/
 
 # 本地工作区数据（编辑器/助手产生的项目笔记，不属于插件）
 .workbuddy-ai/
+.workbuddy/
 
 # ComfyUI 官方文档的本地参考副本，不属于插件代码
 docs/

@@ -1,0 +1,28 @@
+# ComfyUI 本体不自带、必须由本插件安装的第三方依赖。
+#
+# 故意不在这里声明 torch / torchvision / torchaudio / numpy / Pillow /
+# aiohttp / av / scipy —— ComfyUI 本体 requirements.txt 已经覆盖，重复声明会让
+# pip 顺带解析并升级这些重包，容易把 portable 版里预编译的 CUDA 版 torch 换掉。
+# 音频解码的 torchaudio 只作最后兜底，缺失时 soundfile / PyAV 已经能覆盖常见格式。
+
+# 内存清理节点（MK 内存清理 V2）统计内存占用 / 遍历进程
+psutil>=5.9.0
+
+# 遮罩裁剪 V2 / 裁剪恢复 V2 用 cv2 做腐蚀膨胀与连通域标记
+# 注意：mask_crop.py 是模块级 import cv2，缺它整包节点都会加载失败
+opencv-python>=4.5.0
+
+# 素材加载的 wav / flac / ogg 解码（mk_h3_media_store 画波形也走它）
+# 缺失时代码会退回 ComfyUI 自带的 PyAV，不会报错，只是 m4a/mp3 之类要走软解
+soundfile>=0.12.1
+
+# ---- 以下三条只有「MK 图片背景移除 V2」会用到，且都是按需惰性导入 ----
+
+# 模型缺失时自动从 HuggingFace 拉取（RMBG-2.0 / INSPYRENET / BEN / BEN2）
+huggingface-hub>=0.19.0
+
+# INSPYRENET 抠图后端，只有模型选 INSPYRENET 时才真正 import
+transparent-background>=1.1.2
+
+# BEN / BEN2 的骨干网络依赖 timm（transparent-background 也会顺带装上，这里显式声明）
+timm>=0.9.0

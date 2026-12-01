@@ -14,6 +14,7 @@ MK 系列 ComfyUI 自定义节点（Nodes 2.0 / 纯 V3 API）。
 | MK 图像对比 V2 | `MK_ImageCompareV2` | 两张图叠放，拖动分割线对比；图像A原样透传输出 |
 | MK 图像裁剪 V2 | `MK_ImageCropV2` | 按宽高 / 位置 / 偏移裁剪，输出裁剪起点坐标 |
 | MK 图像合并（遮罩） V2 | `MK_ImageMergeMaskV2` | 把覆盖图按遮罩合成到背景图，支持遮罩扩展/羽化；输出 4 通道 |
+| MK 图片背景移除 V2 | `MK_BgRemoveV2` | RMBG-2.0 / INSPYRENET / BEN / BEN2 四后端抠图，输出透明图 + 遮罩 |
 | MK 自适应百万像素 V2 | `MK_AdaptiveMegapixelsV2` | 按图像实际总像素输出 MP 值，夹在设定区间内 |
 | MK 自适应最长边 V2 | `MK_AdaptiveLongestEdgeV2` | 按图像最长边输出分辨率，夹在设定区间内 |
 | MK 遮罩裁剪 V2 | `MK_MaskCropV2` | 按遮罩非零区域裁出主体，四向可扩展；输出接缝数据 |
@@ -40,10 +41,14 @@ git clone https://github.com/Zizzp0318/Comfyui-MKnode_2.0.git
 
 重启 ComfyUI。节点出现在「添加节点 → MK节点」分类下。
 
-依赖：`psutil`（内存清理节点要用）、`opencv-python`（遮罩裁剪 / 裁剪恢复要用；
-ComfyUI 本体不带，缺失时 `pip install opencv-python`）。其余只用到 ComfyUI 自带的
-torch / numpy / aiohttp / av / Pillow / scipy。
-ComfyUI 的便携版一般已经装好 psutil，缺失时 `pip install psutil`。
+依赖都写在 `requirements.txt` 里，装完插件重启 ComfyUI 时如果提示缺包，按它装即可：
+
+- `psutil`：内存清理节点统计内存 / 遍历进程
+- `opencv-python`：遮罩裁剪 / 裁剪恢复（模块级 import，缺它整包加载失败）；图片背景移除的「优化前景」也会用
+- `soundfile`：素材加载的 wav/flac/ogg 解码，缺失时退回 PyAV
+- `huggingface-hub` / `transparent-background` / `timm`：图片背景移除 V2 的模型下载与 INSPYRENET / BEN 后端，都是按需惰性导入，不选对应模型就不加载
+
+其余只用到 ComfyUI 自带的 torch / torchvision / numpy / aiohttp / av / Pillow / scipy / transformers / safetensors。
 
 ## 兼容性
 
@@ -96,6 +101,40 @@ ComfyUI 的便携版一般已经装好 psutil，缺失时 `pip install psutil`�
 
 注意：内部全程用 RGBA 合成，所以**输出是 4 通道**图像。接到只认 3 通道的节点
 （如 VAE 编码）前，先用「分离图像通道」之类的节点丢掉 alpha。
+
+### MK 图片背景移除 V2
+
+一键抠图，输出带透明通道的图像、遮罩，以及遮罩的三通道可视化图。
+
+四个模型后端都保留（迁移自 ComfyUI-RMBG 的「去除背景 (RMBG)」）：
+
+| 模型 | 特点 |
+| --- | --- |
+| RMBG-2.0 | BiRefNet，综合最稳，默认选项 |
+| INSPYRENET | 纯色背景快，需要 `transparent-background` |
+| BEN | 边缘细节好，需要 `timm` |
+| BEN2 | BEN 的升级版，发丝细节更好，支持批处理 |
+
+模型放在 `ComfyUI/models/RMBG/<模型名>/`，与源包 `ComfyUI-MKnode` 完全一致，
+**已有缓存可以直接复用，不会重复下载**；文件缺失时会尝试从 HuggingFace 拉取，
+网络不通则报错并列出需要的文件名。
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| 模型 | RMBG-2.0 | 见上表 |
+| 灵敏度 | 1.0 | 调低收缩前景，调高吃掉更多边缘过渡；1.0 为模型原始输出 |
+| 处理分辨率 | 1024 | 推理时把图缩到这个尺寸再算遮罩，越高越准也越吃显存（自动对齐 128） |
+| 遮罩羽化 | 0 | 对遮罩边缘做高斯模糊 |
+| 遮罩偏移 | 0 | 正数外扩（多留边），负数内缩（少留边） |
+| 反转输出 | 关 | 图像与遮罩一起反转，用于「保留背景、去掉主体」 |
+| 优化前景 | 关 | 前景颜色回收，减少白边，会慢一些（需要 opencv） |
+| 卸载模型 | 关 | 跑完把模型移出显存；连续处理多张时建议关闭以复用 |
+| 背景 | Alpha | Alpha 输出透明图；Color 合成到「背景色」上 |
+| 背景色 | #222222 | 支持 `#RRGGBB` 与 `#RRGGBBAA`，用 ComfyUI 原生取色器 |
+
+输出：`图像`（Alpha 模式为 4 通道）、`遮罩`、`遮罩图`。接 VAE 编码前记得丢掉 alpha 通道。
+
+> 批次推理按 4 张一组切分（RMBG-2.0 / BEN2），尺寸不一致时会自动退化成逐张处理。
 
 ### MK 自适应百万像素 V2 / MK 自适应最长边 V2
 

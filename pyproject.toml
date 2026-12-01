@@ -5,8 +5,17 @@ description = "MK 系列 ComfyUI 自定义节点"
 license = "MIT"
 requires-python = ">=3.10"
 # 内存清理节点要用 psutil 统计内存 / 遍历进程；
-# 遮罩裁剪 / 裁剪恢复要用 opencv-python（ComfyUI 本体不带，scipy 本体自带）
-dependencies = ["psutil", "opencv-python>=4.5"]
+# 遮罩裁剪 / 裁剪恢复要用 opencv-python（ComfyUI 本体不带，scipy 本体自带）；
+# 素材加载的 wav/flac/ogg 解码用 soundfile（缺失时退回 PyAV）；
+# 图片背景移除 V2 另需 huggingface-hub（下模型）/ transparent-background（INSPYRENET）/ timm（BEN 系）
+dependencies = [
+    "psutil>=5.9.0",
+    "opencv-python>=4.5.0",
+    "soundfile>=0.12.1",
+    "huggingface-hub>=0.19.0",
+    "transparent-background>=1.1.2",
+    "timm>=0.9.0",
+]
 
 [tool.comfy]
 PublisherId = "mknode"
