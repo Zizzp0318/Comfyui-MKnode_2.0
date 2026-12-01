@@ -10,6 +10,7 @@ ComfyUI 启动时会加载本目录下所有 `.js`。
 | `image_selector.js` | `MK_ImageSelectorV2`（MK 图像选择器 V2） | 节点面板是一块 DOM widget（缩略图网格 + 确认/取消），仅支持 Nodes 2.0 |
 | `image_compare.js` | `MK_ImageCompareV2`（MK 图像对比 V2） | 拖动分割线对比 A/B 两张图，仅支持 Nodes 2.0 |
 | `any_switch.js` | `MK_AnySwitchV2`（MK 任意切换 V2） | 动态增减输入端 + 槽位类型跟随 |
+| `prompt_concat.js` | `MK_PromptConcatV2`（MK 提示词拼接 V2） | 动态增减提示词输入端 |
 | `ignore_groups.js` | `MK_IgnoreGroupsYouthV2`（MK 禁用（忽略）青春版 V2） | 每组一个原生开关 + 设置按钮 |
 | `mk_ignore_groups_core.js` | —（纯函数模块） | 编组扫描 / 状态判定 / 开关落点 |
 | `h3_media_loader.js` | `MK_MinimaxH3MediaLoader`（MK 多媒体素材加载） | 素材槽位面板 |

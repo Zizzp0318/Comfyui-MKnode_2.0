@@ -27,6 +27,7 @@ from .nodes import (
     MKLoadImage,
     MKMinimaxH3MediaLoader,
     MKMinimaxH3MediaUnpack,
+    MKPromptConcat,
 )
 
 WEB_DIRECTORY = "./web"
@@ -43,6 +44,7 @@ __all__ = [
     "MKImageCompare",
     "MKAnySwitch",
     "MKBatchImages",
+    "MKPromptConcat",
     "MKIgnoreGroupsYouth",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",

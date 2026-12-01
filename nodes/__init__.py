@@ -16,6 +16,7 @@ from .image_compare import MKImageCompare
 from .image_selector import MKImageSelector
 from .load_image import MKLoadImage
 from .minimax_h3_media_loader import MKMinimaxH3MediaLoader, MKMinimaxH3MediaUnpack
+from .prompt_concat import MKPromptConcat
 
 NODE_CLASSES = [
     MKLoadImage,
@@ -23,6 +24,7 @@ NODE_CLASSES = [
     MKImageCompare,
     MKAnySwitch,
     MKBatchImages,
+    MKPromptConcat,
     MKIgnoreGroupsYouth,
     MKMinimaxH3MediaLoader,
     MKMinimaxH3MediaUnpack,
@@ -35,6 +37,7 @@ __all__ = [
     "MKImageCompare",
     "MKAnySwitch",
     "MKBatchImages",
+    "MKPromptConcat",
     "MKIgnoreGroupsYouth",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",

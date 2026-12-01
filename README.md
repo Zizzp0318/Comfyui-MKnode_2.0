@@ -14,6 +14,7 @@ MK 系列 ComfyUI 自定义节点（Nodes 2.0 / 纯 V3 API）。
 | MK 图像对比 V2 | `MK_ImageCompareV2` | 两张图叠放，拖动分割线对比；图像A原样透传输出 |
 | MK 任意切换 V2 | `MK_AnySwitchV2` | 多个任意类型输入，输出第一个非空值；输入槽自动增减 |
 | MK 批量图像 V2 | `MK_BatchImagesV2` | 最多 9 路图像拼成一条 batch，空输入自动跳过 |
+| MK 提示词拼接 V2 | `MK_PromptConcatV2` | 多个提示词按分隔符拼成一条，输入槽自动增减 |
 | MK 禁用（忽略）青春版 V2 | `MK_IgnoreGroupsYouthV2` | 把画布所有编组列成开关，一键整组启用/绕过/禁用 |
 | MK 多媒体素材加载 V2 | `MK_MinimaxH3MediaLoaderV2` | 图片/音频/视频素材槽位，上传后随工作流走 `input/MKnode/h3/` |
 | MK 多媒体素材解包 V2 | `MK_MinimaxH3MediaUnpackV2` | 把素材总线拆成独立的 IMAGE / AUDIO / FLOAT 输出 |
@@ -81,6 +82,13 @@ git clone https://github.com/Zizzp0318/Comfyui-MKnode_2.0.git
 批处理算法与官方逐行一致：通道数补齐到最大值（不足的补一列常量 `1.0`，即 alpha
 当不透明）、尺寸对齐到**第一张**图像的宽高（双线性 + center 裁剪），输出单条
 `[B, H, W, C]`。不同尺寸的图会被缩到第一张的尺寸，这是官方行为。
+
+### MK 提示词拼接 V2
+
+把多段提示词用指定分隔符拼成一条字符串，空输入（未连接 / 空串）自动跳过。
+
+输入端默认 2 个空槽，连满最后一个就自动补一个新的，最多 10 个；末尾多余的未连接
+空槽会自动折叠。分隔符是普通文本框，默认 `, `。
 
 ### MK 禁用（忽略）青春版 V2
 
