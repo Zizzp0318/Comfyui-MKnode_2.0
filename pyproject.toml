@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "MK 系列 ComfyUI 自定义节点"
 license = "MIT"
 requires-python = ">=3.10"
+# 内存清理节点要用 psutil 统计内存 / 遍历进程；其余都是 ComfyUI 自带依赖
+dependencies = ["psutil"]
 
 [tool.comfy]
 PublisherId = "mknode"

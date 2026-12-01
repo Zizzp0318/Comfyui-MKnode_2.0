@@ -28,6 +28,8 @@ from .nodes import (
     MKMinimaxH3MediaLoader,
     MKMinimaxH3MediaUnpack,
     MKPromptConcat,
+    MKRamCleanup,
+    MKVramCleanup,
 )
 
 WEB_DIRECTORY = "./web"
@@ -46,6 +48,8 @@ __all__ = [
     "MKBatchImages",
     "MKPromptConcat",
     "MKIgnoreGroupsYouth",
+    "MKVramCleanup",
+    "MKRamCleanup",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
 ]

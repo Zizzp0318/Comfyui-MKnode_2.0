@@ -15,6 +15,7 @@ from .ignore_groups import MKIgnoreGroupsYouth
 from .image_compare import MKImageCompare
 from .image_selector import MKImageSelector
 from .load_image import MKLoadImage
+from .memory_cleanup import MKRamCleanup, MKVramCleanup
 from .minimax_h3_media_loader import MKMinimaxH3MediaLoader, MKMinimaxH3MediaUnpack
 from .prompt_concat import MKPromptConcat
 
@@ -26,6 +27,8 @@ NODE_CLASSES = [
     MKBatchImages,
     MKPromptConcat,
     MKIgnoreGroupsYouth,
+    MKVramCleanup,
+    MKRamCleanup,
     MKMinimaxH3MediaLoader,
     MKMinimaxH3MediaUnpack,
 ]
@@ -39,6 +42,8 @@ __all__ = [
     "MKBatchImages",
     "MKPromptConcat",
     "MKIgnoreGroupsYouth",
+    "MKVramCleanup",
+    "MKRamCleanup",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
 ]

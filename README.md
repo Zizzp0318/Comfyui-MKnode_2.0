@@ -16,6 +16,8 @@ MK 系列 ComfyUI 自定义节点（Nodes 2.0 / 纯 V3 API）。
 | MK 批量图像 V2 | `MK_BatchImagesV2` | 最多 9 路图像拼成一条 batch，空输入自动跳过 |
 | MK 提示词拼接 V2 | `MK_PromptConcatV2` | 多个提示词按分隔符拼成一条，输入槽自动增减 |
 | MK 禁用（忽略）青春版 V2 | `MK_IgnoreGroupsYouthV2` | 把画布所有编组列成开关，一键整组启用/绕过/禁用 |
+| MK 显存清理 V2 | `MK_VramCleanupV2` | 卸载模型 / 清空显存缓存，数据原样透传 |
+| MK 内存清理 V2 | `MK_RamCleanupV2` | 收缩文件缓存 / 进程工作集 / 未使用 DLL（仅 Windows） |
 | MK 多媒体素材加载 V2 | `MK_MinimaxH3MediaLoaderV2` | 图片/音频/视频素材槽位，上传后随工作流走 `input/MKnode/h3/` |
 | MK 多媒体素材解包 V2 | `MK_MinimaxH3MediaUnpackV2` | 把素材总线拆成独立的 IMAGE / AUDIO / FLOAT 输出 |
 
@@ -28,7 +30,8 @@ git clone https://github.com/Zizzp0318/Comfyui-MKnode_2.0.git
 
 重启 ComfyUI。节点出现在「添加节点 → MK节点」分类下。
 
-无第三方依赖（只用到 ComfyUI 自带的 torch / aiohttp / av / Pillow）。
+依赖：`psutil`（内存清理节点要用；其余只用到 ComfyUI 自带的 torch / aiohttp / av / Pillow）。
+ComfyUI 的便携版一般已经装好 psutil，缺失时 `pip install psutil`。
 
 ## 兼容性
 
@@ -101,6 +104,20 @@ git clone https://github.com/Zizzp0318/Comfyui-MKnode_2.0.git
 设置项：关闭时用「绕过」还是「禁用」、关键词筛选、按组颜色筛选、切换模式
 （默认 / 始终开启 1 个 / 最多开启 1 个）、排序（按位置 / 按首字母）、开关颜色。
 全部存进节点 properties，随工作流保存。
+
+### MK 显存清理 V2 / MK 内存清理 V2
+
+两个「清一下、数据原样透传」的节点，属于输出节点：即使不接下游也会被执行。
+因为清理必须每次都跑，`fingerprint_inputs` 返回时间戳，不会被缓存跳过。
+
+- **显存清理**：可选「卸载模型」（`unload_all_models`）与「清空缓存」
+  （`gc` + `soft_empty_cache` + 通知队列释放内存）
+- **内存清理**：可选「清理文件缓存」（`SetSystemFileCacheSize`）、
+  「清理进程内存」（遍历进程 `EmptyWorkingSet`）、「清理未使用 DLL」
+  （收缩当前进程工作集），可设重试次数（每轮间隔 1 秒）
+
+内存清理**仅支持 Windows**（用 `ctypes.windll` 直接调 Win32 API，无 Linux 分支）。
+依赖 `psutil`。
 
 ## 目录结构
 
