@@ -1,0 +1,16 @@
+# 忽略 Python 运行产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 本地工作区数据（编辑器/助手产生的项目笔记，不属于插件）
+.workbuddy-ai/
+
+# ComfyUI 官方文档的本地参考副本，不属于插件代码
+docs/
+
+# 系统垃圾
+.DS_Store
+Thumbs.db

@@ -1,0 +1,32 @@
+"""MK 节点汇总。
+
+新增节点时：
+1. 在 nodes/ 下新建模块（如 nodes/my_node.py）
+2. 从模块导入节点类
+3. 把节点类加进 NODE_CLASSES
+
+这里的节点均为 V3 节点（io.ComfyNode 子类），由根目录 __init__.py 的
+comfy_entrypoint 统一注册，显示名取自各节点 Schema 的 display_name。
+"""
+
+from .image_compare import MKImageCompare
+from .image_selector import MKImageSelector
+from .load_image import MKLoadImage
+from .minimax_h3_media_loader import MKMinimaxH3MediaLoader, MKMinimaxH3MediaUnpack
+
+NODE_CLASSES = [
+    MKLoadImage,
+    MKImageSelector,
+    MKImageCompare,
+    MKMinimaxH3MediaLoader,
+    MKMinimaxH3MediaUnpack,
+]
+
+__all__ = [
+    "NODE_CLASSES",
+    "MKLoadImage",
+    "MKImageSelector",
+    "MKImageCompare",
+    "MKMinimaxH3MediaLoader",
+    "MKMinimaxH3MediaUnpack",
+]
