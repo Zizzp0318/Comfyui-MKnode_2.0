@@ -21,6 +21,8 @@ from .nodes import (
     NODE_CLASSES,
     MKAnySwitch,
     MKBatchImages,
+    MKIgnoreGroups,
+    MKIgnoreGroupsYouth,
     MKImageCompare,
     MKImageSelector,
     MKLoadImage,
@@ -42,6 +44,8 @@ __all__ = [
     "MKImageCompare",
     "MKAnySwitch",
     "MKBatchImages",
+    "MKIgnoreGroups",
+    "MKIgnoreGroupsYouth",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
 ]
