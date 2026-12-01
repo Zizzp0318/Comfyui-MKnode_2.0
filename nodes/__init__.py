@@ -13,6 +13,7 @@ from .any_switch import MKAnySwitch
 from .batch_images import MKBatchImages
 from .ignore_groups import MKIgnoreGroupsYouth
 from .image_compare import MKImageCompare
+from .image_crop import MKImageCrop
 from .image_selector import MKImageSelector
 from .load_image import MKLoadImage
 from .memory_cleanup import MKRamCleanup, MKVramCleanup
@@ -23,6 +24,7 @@ NODE_CLASSES = [
     MKLoadImage,
     MKImageSelector,
     MKImageCompare,
+    MKImageCrop,
     MKAnySwitch,
     MKBatchImages,
     MKPromptConcat,
@@ -38,6 +40,7 @@ __all__ = [
     "MKLoadImage",
     "MKImageSelector",
     "MKImageCompare",
+    "MKImageCrop",
     "MKAnySwitch",
     "MKBatchImages",
     "MKPromptConcat",
