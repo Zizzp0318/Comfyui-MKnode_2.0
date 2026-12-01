@@ -51,8 +51,18 @@ app.registerExtension({
         const origCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
             origCreated?.apply(this, arguments);
-            this.size = [DEFAULT_WIDTH, this.size[1]];
-            buildIgnoreGroupsUI(this, variant);
+            const self = this;
+            if (Array.isArray(this.size)) this.size = [DEFAULT_WIDTH, this.size[1]];
+            // 面板初始化放到下一帧：onNodeCreated 时节点可能还没挂进 graph，
+            // 这时读 node.graph / app.graph 拿到的东西不完整，容易抛错把「添加节点」带崩。
+            // 同时整段包 try/catch —— 面板挂了也不能让节点加不上。
+            setTimeout(() => {
+                try {
+                    buildIgnoreGroupsUI(self, variant);
+                } catch (err) {
+                    console.error("[MK] 禁用（忽略）面板初始化失败", err);
+                }
+            }, 0);
         };
 
         const origConfigure = nodeType.prototype.onConfigure;
@@ -259,10 +269,12 @@ function buildIgnoreGroupsUI(node, variant) {
         const rowH = Math.round(BASE_WIDGET_H * s);
         const fontPx = Math.round(BASE_FONT_PX * s * 10) / 10;
 
+        // 逐个属性设，各自 try/catch：某些 widget 把 height 定义成只读 getter，
+        // 直接赋值在严格模式下会抛 TypeError，不能让它把整个初始化带崩
         for (const w of node.widgets || []) {
-            w.computedHeight = rowH;
-            w.computeLayoutSize = () => ({ minHeight: rowH });
-            w.height = rowH;          // 老路径也一起给，computeSize 读的是这个
+            try { w.computedHeight = rowH; } catch (_) { /* 只读，跳过 */ }
+            try { w.computeLayoutSize = () => ({ minHeight: rowH }); } catch (_) { /* 同上 */ }
+            try { w.height = rowH; } catch (_) { /* 同上 */ }
         }
 
         if (!_scaleStyleEl) {
