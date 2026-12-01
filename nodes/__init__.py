@@ -9,6 +9,8 @@
 comfy_entrypoint 统一注册，显示名取自各节点 Schema 的 display_name。
 """
 
+from .adaptive_longest_edge import MKAdaptiveLongestEdge
+from .adaptive_megapixels import MKAdaptiveMegapixels
 from .any_switch import MKAnySwitch
 from .batch_images import MKBatchImages
 from .ignore_groups import MKIgnoreGroupsYouth
@@ -22,6 +24,8 @@ from .mask_is_empty import MKMaskIsEmpty
 from .memory_cleanup import MKRamCleanup, MKVramCleanup
 from .minimax_h3_media_loader import MKMinimaxH3MediaLoader, MKMinimaxH3MediaUnpack
 from .prompt_concat import MKPromptConcat
+from .save_image import MKSaveImage
+from .tiled_upscale import MKTiledUpscale, MKTiledUpscaleStitch
 
 NODE_CLASSES = [
     MKLoadImage,
@@ -29,6 +33,8 @@ NODE_CLASSES = [
     MKImageCompare,
     MKImageCrop,
     MKImageMergeMask,
+    MKAdaptiveMegapixels,
+    MKAdaptiveLongestEdge,
     MKMaskCrop,
     MKCropRestore,
     MKMaskIsEmpty,
@@ -40,6 +46,9 @@ NODE_CLASSES = [
     MKRamCleanup,
     MKMinimaxH3MediaLoader,
     MKMinimaxH3MediaUnpack,
+    MKSaveImage,
+    MKTiledUpscale,
+    MKTiledUpscaleStitch,
 ]
 
 __all__ = [
@@ -49,6 +58,8 @@ __all__ = [
     "MKImageCompare",
     "MKImageCrop",
     "MKImageMergeMask",
+    "MKAdaptiveMegapixels",
+    "MKAdaptiveLongestEdge",
     "MKMaskCrop",
     "MKCropRestore",
     "MKMaskIsEmpty",
@@ -60,4 +71,7 @@ __all__ = [
     "MKRamCleanup",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
+    "MKSaveImage",
+    "MKTiledUpscale",
+    "MKTiledUpscaleStitch",
 ]

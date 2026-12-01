@@ -19,6 +19,8 @@ from comfy_api.latest import ComfyExtension, io
 
 from .nodes import (
     NODE_CLASSES,
+    MKAdaptiveLongestEdge,
+    MKAdaptiveMegapixels,
     MKAnySwitch,
     MKBatchImages,
     MKCropRestore,
@@ -34,6 +36,9 @@ from .nodes import (
     MKMinimaxH3MediaUnpack,
     MKPromptConcat,
     MKRamCleanup,
+    MKSaveImage,
+    MKTiledUpscale,
+    MKTiledUpscaleStitch,
     MKVramCleanup,
 )
 
@@ -51,6 +56,8 @@ __all__ = [
     "MKImageCompare",
     "MKImageCrop",
     "MKImageMergeMask",
+    "MKAdaptiveMegapixels",
+    "MKAdaptiveLongestEdge",
     "MKMaskCrop",
     "MKCropRestore",
     "MKMaskIsEmpty",
@@ -62,6 +69,9 @@ __all__ = [
     "MKRamCleanup",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
+    "MKSaveImage",
+    "MKTiledUpscale",
+    "MKTiledUpscaleStitch",
 ]
 
 
