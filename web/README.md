@@ -9,6 +9,7 @@ ComfyUI 启动时会加载本目录下所有 `.js`。
 | --- | --- | --- |
 | `image_selector.js` | `MK_ImageSelectorV2`（MK 图像选择器 V2） | 节点面板是一块 DOM widget（缩略图网格 + 确认/取消），仅支持 Nodes 2.0 |
 | `image_compare.js` | `MK_ImageCompareV2`（MK 图像对比 V2） | 拖动分割线对比 A/B 两张图，仅支持 Nodes 2.0 |
+| `any_switch.js` | `MK_AnySwitchV2`（MK 任意切换 V2） | 动态增减输入端 + 槽位类型跟随 |
 | `h3_media_loader.js` | `MK_MinimaxH3MediaLoader`（MK 多媒体素材加载） | 素材槽位面板 |
 
 `MK 加载图像 V2` **没有配套 JS**。它的图像上传按钮由 Schema 里的

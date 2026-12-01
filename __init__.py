@@ -19,6 +19,7 @@ from comfy_api.latest import ComfyExtension, io
 
 from .nodes import (
     NODE_CLASSES,
+    MKAnySwitch,
     MKImageCompare,
     MKImageSelector,
     MKLoadImage,
@@ -38,6 +39,7 @@ __all__ = [
     "MKLoadImage",
     "MKImageSelector",
     "MKImageCompare",
+    "MKAnySwitch",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
 ]

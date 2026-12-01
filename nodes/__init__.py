@@ -9,6 +9,7 @@
 comfy_entrypoint 统一注册，显示名取自各节点 Schema 的 display_name。
 """
 
+from .any_switch import MKAnySwitch
 from .image_compare import MKImageCompare
 from .image_selector import MKImageSelector
 from .load_image import MKLoadImage
@@ -18,6 +19,7 @@ NODE_CLASSES = [
     MKLoadImage,
     MKImageSelector,
     MKImageCompare,
+    MKAnySwitch,
     MKMinimaxH3MediaLoader,
     MKMinimaxH3MediaUnpack,
 ]
@@ -27,6 +29,7 @@ __all__ = [
     "MKLoadImage",
     "MKImageSelector",
     "MKImageCompare",
+    "MKAnySwitch",
     "MKMinimaxH3MediaLoader",
     "MKMinimaxH3MediaUnpack",
 ]
