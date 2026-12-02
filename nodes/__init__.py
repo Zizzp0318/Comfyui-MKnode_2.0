@@ -25,6 +25,7 @@ from .mask_is_empty import MKMaskIsEmpty
 from .memory_cleanup import MKRamCleanup, MKVramCleanup
 from .minimax_h3_media_loader import MKMinimaxH3MediaLoader, MKMinimaxH3MediaUnpack
 from .prompt_concat import MKPromptConcat
+from .qwen_pe import MKQwenImage21PromptEnhancer
 from .save_image import MKSaveImage
 from .tiled_upscale import MKTiledUpscale, MKTiledUpscaleStitch
 
@@ -43,6 +44,7 @@ NODE_CLASSES = [
     MKAnySwitch,
     MKBatchImages,
     MKPromptConcat,
+    MKQwenImage21PromptEnhancer,
     MKIgnoreGroupsYouth,
     MKVramCleanup,
     MKRamCleanup,
@@ -69,6 +71,7 @@ __all__ = [
     "MKAnySwitch",
     "MKBatchImages",
     "MKPromptConcat",
+    "MKQwenImage21PromptEnhancer",
     "MKIgnoreGroupsYouth",
     "MKVramCleanup",
     "MKRamCleanup",
