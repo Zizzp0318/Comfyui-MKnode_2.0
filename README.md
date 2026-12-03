@@ -14,6 +14,7 @@ MK 系列 ComfyUI 自定义节点（Nodes 2.0 / 纯 V3 API）。
 | MK 图像对比 V2 | `MK_ImageCompareV2` | 两张图叠放，拖动分割线对比；图像A原样透传输出 |
 | MK 图像裁剪 V2 | `MK_ImageCropV2` | 按宽高 / 位置 / 偏移裁剪，输出裁剪起点坐标 |
 | MK 图像合并（遮罩） V2 | `MK_ImageMergeMaskV2` | 把覆盖图按遮罩合成到背景图，支持遮罩扩展/羽化；输出 4 通道 |
+| MK 纯色图像 V2 | `MK_ColorImageV2` | 按宽高生成纯色图像，颜色支持十六进制 / 颜色名 / `rgb()` |
 | MK 图片背景移除 V2 | `MK_BgRemoveV2` | RMBG-2.0 / INSPYRENET / BEN / BEN2 四后端抠图，输出透明图 + 遮罩 |
 | MK 自适应百万像素 V2 | `MK_AdaptiveMegapixelsV2` | 按图像实际总像素输出 MP 值，夹在设定区间内 |
 | MK 自适应最长边 V2 | `MK_AdaptiveLongestEdgeV2` | 按图像最长边输出分辨率，夹在设定区间内 |
@@ -102,6 +103,19 @@ git clone https://github.com/Zizzp0318/Comfyui-MKnode_2.0.git
 
 注意：内部全程用 RGBA 合成，所以**输出是 4 通道**图像。接到只认 3 通道的节点
 （如 VAE 编码）前，先用「分离图像通道」之类的节点丢掉 alpha。
+
+### MK 纯色图像 V2
+
+按「宽度 / 高度」生成一张纯色图像，输出单张 3 通道（`[1,H,W,3]`，取值 0–1）。
+常用作底图、占位图，或给「MK 图像合并（遮罩） V2」当背景。
+
+「颜色」直接交给 Pillow 解析，因此支持：
+
+- 十六进制：`#RRGGBB` / `#RGB`（8 位 `#RRGGBBAA` 的 alpha 会被忽略）
+- 颜色名：`red`、`white`、`black`、`orange` 等 Pillow 内置名字
+- 函数式：`rgb(255, 0, 0)`、`hsl(0, 100%, 50%)`
+
+宽高最小 4，上限与其它图像节点一致（`MAX_RESOLUTION`）；写错颜色会直接给出中文报错。
 
 ### MK 图片背景移除 V2
 
